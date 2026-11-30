@@ -40,6 +40,7 @@ getrandom = "0.3"
 windows = { version = "0.62", features = [
     "ApplicationModel",
     "Devices_Bluetooth",
+    "Devices_Bluetooth_Advertisement",
     "Devices_Enumeration",
     "Devices_Radios",
     "Foundation",
@@ -100,6 +101,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 windows-core = "0.62"
 # Same version the windows crate uses (IIterable for WinRT property lists).
 windows-collections = "0.3"

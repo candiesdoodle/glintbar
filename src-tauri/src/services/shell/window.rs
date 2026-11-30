@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, RegisterWindowMessageW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, SM_SWAPBUTTON,
     SPI_SETWORKAREA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
     SW_SHOWNOACTIVATE, WDA_NONE, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY,
-    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_STYLECHANGING, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    DBT_DEVNODES_CHANGED, WM_DEVICECHANGE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_STYLECHANGING, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 use super::model::{
@@ -1724,10 +1724,18 @@ unsafe extern "system" fn subclass_proc(
                 schedule_relayout();
             }
         }
+        WM_DEVICECHANGE if wparam.0 as u32 == DBT_DEVNODES_CHANGED => {
+            if let Some(app) = app() {
+                crate::services::system::peripheral_battery::hardware_changed(app);
+            }
+        }
         WM_POWERBROADCAST => {
             let event = wparam.0 as u32;
             if event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND {
                 schedule_rebuild("resume", false);
+                if let Some(app) = app() {
+                    crate::services::system::peripheral_battery::hardware_changed(app);
+                }
             }
         }
         WM_HOTKEY => {

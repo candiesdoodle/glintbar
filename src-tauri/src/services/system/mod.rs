@@ -41,6 +41,8 @@ mod memory;
 #[cfg(windows)]
 mod network;
 #[cfg(windows)]
+pub(crate) mod peripheral_battery;
+#[cfg(windows)]
 mod procs;
 #[cfg(windows)]
 mod radios;
@@ -85,6 +87,10 @@ fn register_windows(reg: &mut Registrar) {
         run_blocking(thermal::sample).await
     });
     reg.poller("system", "language", Duration::from_millis(1000), |_app: AppHandle| async move { run_blocking(language::state).await });
+
+    reg.add("system", "peripheral_battery", |_app: AppHandle, args: peripheral_battery::ReadArgs| peripheral_battery::snapshot(args));
+
+    reg.on_topic("system", "peripheral_battery_changed", peripheral_battery::airpods::start, peripheral_battery::airpods::stop);
 
     // One-shot reads and actions.
     reg.add_blocking("system", "network_adapters", |_app: AppHandle, _: NoArgs| network::adapters());

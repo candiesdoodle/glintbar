@@ -9,6 +9,7 @@ here; the full licence texts ship with each package (node_modules, the Cargo reg
 |---|---|
 | Tauri, tauri-plugin-single-instance, tauri-plugin-autostart, @tauri-apps/api | Apache-2.0 OR MIT |
 | windows-rs (windows, windows-core, windows-collections) | MIT OR Apache-2.0 |
+| hidapi-rs (Windows-native backend) | MIT |
 | React, React DOM | MIT |
 | zustand | MIT |
 | Tailwind CSS (generated styles) | MIT |

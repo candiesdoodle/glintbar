@@ -84,6 +84,7 @@ export const SAFE: Record<string, ArgsSpec> = {
   "system.language_state": {},
   "system.memory_info": {},
   "system.network_adapters": {},
+  "system.peripheral_battery": {},
   "system.theme_get": {},
   "system.toggles_state": {},
   "system.tray_list": {},

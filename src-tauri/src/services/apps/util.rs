@@ -21,6 +21,9 @@ use windows::Win32::UI::Shell::{
 /// System.AppUserModel.ID
 pub const PKEY_APP_USER_MODEL_ID: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
+/// System.AppUserModel.RelaunchCommand
+pub const PKEY_APP_USER_MODEL_RELAUNCH_COMMAND: PROPERTYKEY =
+    PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 2 };
 /// System.Title
 pub const PKEY_TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xF29F85E0_4FF9_1068_AB91_08002B27B3D9), pid: 2 };
 /// System.Link.TargetParsingPath

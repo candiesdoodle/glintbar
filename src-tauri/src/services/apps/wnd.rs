@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::path::Path;
 use std::sync::Mutex;
 
 use windows::core::{BOOL, PWSTR};
@@ -26,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::model::WindowInfo;
 use super::pins::{aumid_name, program_name};
-use super::util::{com_init, prop_string, wide_to_string, PKEY_APP_USER_MODEL_ID};
+use super::util::{com_init, prop_string, wide_to_string, PKEY_APP_USER_MODEL_ID, PKEY_APP_USER_MODEL_RELAUNCH_COMMAND};
 use crate::error::{SvcError, SvcResult};
 
 /// Shell windows that are never app buttons.
@@ -90,6 +91,35 @@ fn window_prop_aumid(hwnd: HWND) -> Option<String> {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
         prop_string(&store, &PKEY_APP_USER_MODEL_ID)
     }
+}
+
+/// The program in a window's relaunch command (lower case, only if it exists). Apps that give
+/// their windows an app id of their own set it, e.g. Steam: the window belongs to
+/// steamwebhelper.exe, the command starts steam.exe.
+fn window_relaunch_exe(hwnd: HWND) -> Option<String> {
+    let command = unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
+        prop_string(&store, &PKEY_APP_USER_MODEL_RELAUNCH_COMMAND)?
+    };
+    let command = command.trim();
+    let path = if let Some(rest) = command.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").to_string()
+    } else {
+        let end = command.to_lowercase().find(".exe")? + 4;
+        command.get(..end)?.to_string()
+    };
+    let path = path.trim().to_lowercase();
+    if path.ends_with(".exe") && Path::new(&path).is_file() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// The Start menu name of an app id, None when no Start entry has that id (cached).
+fn start_name(aumid: &str) -> Option<String> {
+    let name = cached_name(&format!("id:{aumid}"), || aumid_name(aumid).unwrap_or_default());
+    Some(name).filter(|n| !n.is_empty())
 }
 
 fn class_name(hwnd: HWND) -> String {
@@ -164,10 +194,21 @@ fn identify(hwnd: HWND, pid: u32, class: &str) -> Ident {
     if aumid.is_none() {
         aumid = process_aumid(real_pid);
     }
-    let app_name = match (&aumid, &exe) {
-        (Some(id), _) => cached_name(&format!("id:{id}"), || {
-            aumid_name(id).unwrap_or_else(|| exe.as_deref().map(program_name).unwrap_or_else(|| id.clone()))
-        }),
+    // An app id with no Start entry (Steam's "Valve.Steam.Client") gives no icon, no name and
+    // nothing to start: go by the program instead, the one in the window's relaunch command
+    // when it names one (steam.exe rather than its steamwebhelper.exe).
+    let mut start = None;
+    if let Some(id) = aumid.clone() {
+        start = start_name(&id);
+        if start.is_none() {
+            aumid = None;
+            if let Some(path) = window_relaunch_exe(hwnd) {
+                exe = Some(path);
+            }
+        }
+    }
+    let app_name = match (start, &exe) {
+        (Some(name), _) => name,
         (None, Some(path)) => cached_name(&format!("exe:{path}"), || program_name(path)),
         (None, None) => String::new(),
     };

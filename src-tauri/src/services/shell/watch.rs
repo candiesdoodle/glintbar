@@ -309,6 +309,11 @@ fn check_now() {
     let desktop = front.is_invalid() || info.is_desktop();
     let front_full: Option<String> =
         if info.is_desktop() || info.is_shell() || start_open { None } else { covers_its_monitor(front) };
+    // The screen of an ordinary app window in front (a browser opened over a game that keeps
+    // running in the background). The taskbar and Start are only passing through: they do not
+    // count, so a full-screen window keeps its screen while they are open.
+    let front_monitor: String =
+        if front.is_invalid() || info.is_desktop() || info.is_shell() || start_open { String::new() } else { monitors::id_for_window(front) };
 
     let mut result: Vec<(String, isize)> = Vec::new();
     let mut watched: Vec<isize> = Vec::new();
@@ -318,6 +323,8 @@ fn check_now() {
             front.0 as isize
         } else if !monitor_id.is_empty()
             && current != 0
+            && current != raw_front
+            && front_monitor != monitor_id
             && covers_its_monitor(HWND(current as *mut core::ffi::c_void)).as_deref() == Some(monitor_id.as_str())
         {
             // Still covering its screen while another screen has focus: keep the dock away.

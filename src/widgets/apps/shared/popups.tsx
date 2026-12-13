@@ -90,11 +90,20 @@ export function FloatingPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close.current();
     };
-    const onBlur = () => close.current();
+    // Another app was clicked. Only when the page stays unfocused: moving the keyboard into the
+    // page (as the dock does when it takes focus for a text field) blurs it for an instant.
+    let blurCheck: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(blurCheck);
+      blurCheck = setTimeout(() => {
+        if (!document.hasFocus()) close.current();
+      }, 150);
+    };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     window.addEventListener("blur", onBlur);
     return () => {
+      clearTimeout(blurCheck);
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", onBlur);

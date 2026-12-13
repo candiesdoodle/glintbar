@@ -100,6 +100,14 @@ export function StartMenu(p: StartMenuProps) {
   useEffect(() => {
     // As in Windows: type right away. Focusing the field makes the dock window focusable.
     input.current?.focus();
+    // The page gets the keyboard a moment later (the dock window takes the foreground): if the
+    // field lost the focus on the way, it gets it back.
+    const onFocus = () => {
+      const a = document.activeElement;
+      if (!a || a === document.body) input.current?.focus();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   // Everything (when installed, found by Rust): asked a moment after typing stops; while it is

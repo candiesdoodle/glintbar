@@ -63,3 +63,34 @@ test("Space and Enter typed in a panel's field do not reach the tile (which open
   expect(tileKey).toHaveBeenCalledWith("Escape");
   act(() => root.unmount());
 });
+
+test("a blur the page recovers from at once (the dock taking the keyboard) keeps the panel open", () => {
+  vi.useFakeTimers();
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const onClose = vi.fn();
+  const root = createRoot(host);
+  act(() => {
+    root.render(
+      <FloatingPanel id="t" anchor={{ left: 100, width: 40 }} width={200} onClose={onClose}>
+        <span>start</span>
+      </FloatingPanel>,
+    );
+  });
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  act(() => {
+    window.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(300);
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  focused.mockReturnValue(false);
+  act(() => {
+    window.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(300);
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  focused.mockRestore();
+  vi.useRealTimers();
+  act(() => root.unmount());
+});

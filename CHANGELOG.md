@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Start with Windows now uses a sign-in task instead of the registry Run list, so the dock is
+  there as the desktop appears rather than up to a minute later (Windows starts Run entries late,
+  one by one). An existing setting moves over by itself; uninstalling removes the task.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

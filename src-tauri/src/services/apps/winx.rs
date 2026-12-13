@@ -379,6 +379,10 @@ fn announce(key: &'static str) {
                 break;
             }
         }
+        if key == "win" {
+            // Up first, even over a full-screen game, so the page can open Start.
+            crate::services::shell::window::bring_up_for_start(&label);
+        }
         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         crate::events::emit(&app, "apps", "winx", &WinXPressed { label, at, key });
     });

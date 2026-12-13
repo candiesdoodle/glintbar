@@ -84,6 +84,9 @@ struct Dock {
     screen_hits: Vec<Rect>,
     hover: bool,
     held_until: Option<Instant>,
+    /// Brought up over a full-screen app for the dock's own Start (the Windows key): stays up
+    /// while held or while a popover is open, as with Windows' Start.
+    over_fullscreen: bool,
     visibility: Visibility,
     /// The full-screen window covering this dock's screen (0 = none).
     fullscreen_hwnd: isize,
@@ -121,6 +124,7 @@ impl Dock {
             screen_hits: Vec::new(),
             hover: false,
             held_until: None,
+            over_fullscreen: false,
             visibility: Visibility::Shown,
             fullscreen_hwnd: 0,
             hide_generation: 0,
@@ -609,6 +613,9 @@ pub fn set_overlay(label: &str, height: f64) {
         };
         let was_open = d.overlay > 0.5;
         d.overlay = h;
+        if was_open && h <= 0.5 {
+            d.over_fullscreen = false;
+        }
         let mut grow = false;
         if h > d.sticky + 0.5 {
             d.sticky = h;
@@ -669,6 +676,34 @@ pub fn reveal(label: &str) {
     let l = label.to_string();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(REVEAL_HOLD + Duration::from_millis(100)).await;
+        update_visibility(&l);
+    });
+}
+
+/// The dock's own Start was asked for (the Windows key, through the Apps slice's keyboard
+/// hook): bring the dock up, even over a full-screen app or while auto-hidden, so its page can
+/// open Start. It stays up while Start (any popover) is open, like Windows' Start over a game.
+pub fn bring_up_for_start(label: &str) {
+    {
+        let mut s = state();
+        match s.docks.iter_mut().find(|d| d.label == label) {
+            Some(d) => {
+                d.held_until = Some(Instant::now() + REVEAL_HOLD);
+                d.over_fullscreen = true;
+            }
+            None => return,
+        }
+    }
+    update_visibility(label);
+    let l = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REVEAL_HOLD + Duration::from_millis(100)).await;
+        // Start never opened: forget the request.
+        if let Some(d) = state().docks.iter_mut().find(|d| d.label == l) {
+            if d.overlay <= 0.5 {
+                d.over_fullscreen = false;
+            }
+        }
         update_visibility(&l);
     });
 }
@@ -1298,7 +1333,8 @@ fn inputs_for(s: &State, d: &Dock) -> VisibilityInputs {
         dragging: s.drag.as_deref() == Some(d.label.as_str()),
         hover: d.hover,
         popover: d.overlay > 0.5,
-        start_open: s.start_open && (s.start_monitor.is_empty() || s.start_monitor == d.monitor_id),
+        start_open: (s.start_open && (s.start_monitor.is_empty() || s.start_monitor == d.monitor_id))
+            || (d.over_fullscreen && (d.overlay > 0.5 || d.held_until.map(|t| t > Instant::now()).unwrap_or(false))),
         desktop_in_front: s.desktop_in_front,
         show_on_desktop: s.geo.show_on_desktop,
         held: d.held_until.map(|t| t > Instant::now()).unwrap_or(false),

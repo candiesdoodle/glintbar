@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { registerHit } from "../../../dock/hitRegion";
 import { setOverlayHeight } from "../../../dock/overlay";
 import { createPortal } from "react-dom";
-import { call, useTopic } from "../../../core/backend";
+import { call, on } from "../../../core/backend";
 import { WINDOW_LABEL } from "../../../core/windowLabel";
 import type { TileProps } from "../../../core/widget";
 import { useBarMetrics } from "../../../dock/fit";
@@ -132,18 +132,22 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
   useEffect(() => {
     if (hookOn) call("apps", "keys_take", { x: takeX, win: takeWin }).catch(() => {});
   }, [hookOn, takeX, takeWin]);
-  const winX = useTopic<{ label: string; at: number; key?: "x" | "win" }>("apps", "winx", { enabled: hookOn });
+  // Listened to directly (not useTopic): it must keep running while the dock is hidden under a
+  // full-screen game, where Rust brings the dock up for the Windows key before telling us.
   const mountedAt = useRef(Date.now());
   const lastWinX = useRef(0);
   useEffect(() => {
-    if (!winX || winX.label !== WINDOW_LABEL || winX.at <= mountedAt.current || winX.at === lastWinX.current) return;
-    lastWinX.current = winX.at;
-    // Pressed again, the same menu closes, as in Windows.
-    const kind = winX.key === "win" ? "start" : "menu";
-    const cur = usePopup.getState().open;
-    if (cur?.key === START_KEY && cur.kind === kind) closePopup();
-    else show(kind, START_KEY);
-  }, [winX, show]);
+    if (!hookOn) return;
+    return on<{ label: string; at: number; key?: "x" | "win" }>("apps", "winx", (p) => {
+      if (!p || p.label !== WINDOW_LABEL || p.at <= mountedAt.current || p.at === lastWinX.current) return;
+      lastWinX.current = p.at;
+      // Pressed again, the same menu closes, as in Windows.
+      const kind = p.key === "win" ? "start" : "menu";
+      const cur = usePopup.getState().open;
+      if (cur?.key === START_KEY && cur.kind === kind) closePopup();
+      else show(kind, START_KEY);
+    });
+  }, [hookOn, show]);
 
   // ---- hover: names and previews ----------------------------------------------------------------
   const [hovered, setHovered] = useState<string | null>(null);

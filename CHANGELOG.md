@@ -14,7 +14,8 @@
   location, pin to Start or the dock, uninstall, its recent files. Its own pins (drag to reorder),
   recommended files, all apps as a list or grid with a jump-to-letter view, right-click menus with
   jump lists, the account (change settings, lock, sign out), folder shortcuts and power. Off by default.
-  With it on, the Windows key opens it too (can be turned off; Ctrl+Esc still opens Windows' Start).
+  With it on, the Windows key opens it too (can be turned off; Ctrl+Esc still opens Windows' Start),
+  also over a full-screen game, where the dock comes up with it.
   Where Everything (voidtools) is installed, GlintBar Start finds it on its own and searches all
   files and folders with it (its search syntax works too), with a row to continue in Everything;
   if only its service runs, its tray app is started in the background.

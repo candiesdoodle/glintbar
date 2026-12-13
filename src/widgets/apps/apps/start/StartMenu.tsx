@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, useService } from "../../../../core/backend";
+import { requestKeyboard } from "../../../../dock/overlay";
 import type { Anchor } from "../../../../dock/ui";
 import { cx } from "../../../../ui";
 import { launchEntry, openTarget, reveal } from "../../shared/actions";
@@ -100,6 +101,8 @@ export function StartMenu(p: StartMenuProps) {
   useEffect(() => {
     // As in Windows: type right away. Focusing the field makes the dock window focusable.
     input.current?.focus();
+    // Said outright: over a full-screen game the page gets no focus event for the field.
+    requestKeyboard();
     // The page gets the keyboard a moment later (the dock window takes the foreground): if the
     // field lost the focus on the way, it gets it back.
     const onFocus = () => {

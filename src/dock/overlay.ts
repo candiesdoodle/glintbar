@@ -88,6 +88,18 @@ export function setKeyboardNav(on: boolean): void {
   setFocusable(on || isTextInput(document.activeElement));
 }
 
+/**
+ * For a panel that opens with a text field focused (Start's search): asks for the keyboard
+ * outright. The page gets no focus event for a field focused while another window is in front
+ * (a full-screen game), so waiting for one would leave the keyboard, and the game's hold on the
+ * pointer, with that window.
+ */
+export function requestKeyboard(): void {
+  if (focusable && document.hasFocus()) return;
+  focusable = true;
+  call("shell", "set_focusable", { label: WINDOW_LABEL, focusable: true }).catch(() => {});
+}
+
 export function setFocusable(value: boolean): void {
   if (value === focusable) return;
   focusable = value;

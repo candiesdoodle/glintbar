@@ -5,7 +5,7 @@
 //!   taskbar_pins, installed {refresh}, windows, resolve {paths}, icon {source, size},
 //!   preview {hwnd, width}, focus/toggle/minimize/close {hwnd}, end_task {pid},
 //!   launch {target, args, admin}, reveal {path}, start_menu, quick_menu, quick_menu_items, quick_menu_run {id},
-//!   start_account, jump_list {aumid, exe},
+//!   start_account, keys_take {x, win}, jump_list {aumid, exe},
 //!   list_folder {path, limit}, recent {limit}, recycle_info, recycle_empty, recycle_files {paths}, drives,
 //!   folder_sizes {root}, capture {mode, folder, save, clipboard, delayMs}, capture_region
 //! Topics: apps/windows (WinEvent driven), apps/recycle (every 4 s).
@@ -56,6 +56,15 @@ mod win {
     use crate::error::{SvcError, SvcResult};
     use crate::registry::{run_blocking, NoArgs, Registrar};
     use crate::services::core::launch::{open, OpenArgs};
+
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct KeysArgs {
+        /// Win+X opens the quick menu.
+        x: bool,
+        /// The Windows key alone opens GlintBar Start.
+        win: bool,
+    }
 
     #[derive(Deserialize, Default)]
     #[serde(default)]
@@ -190,6 +199,10 @@ mod win {
         });
         reg.add_blocking("apps", "quick_menu_items", |_app: AppHandle, _: NoArgs| winx::quick_menu());
         reg.add_blocking("apps", "quick_menu_run", |_app: AppHandle, a: QuickRunArgs| winx::run(&a.id));
+        reg.add_blocking("apps", "keys_take", |_app: AppHandle, a: KeysArgs| {
+            winx::keys_take(a.x, a.win);
+            Ok(())
+        });
         reg.add_blocking("apps", "start_account", |_app: AppHandle, _: NoArgs| Ok(startmenu::account()));
         reg.on_topic("apps", "winx", winx::start_hook, |_app: AppHandle| winx::stop_hook());
         reg.on_cleanup(winx::stop_hook);

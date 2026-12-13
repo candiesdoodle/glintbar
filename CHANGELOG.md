@@ -14,6 +14,7 @@
   location, pin to Start or the dock, uninstall, its recent files. Its own pins (drag to reorder),
   recommended files, all apps as a list or grid with a jump-to-letter view, right-click menus with
   jump lists, the account (change settings, lock, sign out), folder shortcuts and power. Off by default.
+  With it on, the Windows key opens it too (can be turned off; Ctrl+Esc still opens Windows' Start).
 
 ## 0.1.6
 

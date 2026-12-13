@@ -123,18 +123,26 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
     if (popup && popup.key !== START_KEY && !popupApp) closePopup();
   }, [popup, popupApp]);
 
-  // Win+X (option): Rust takes the keys and names the dock on the pointer's screen. Only presses
-  // after this tile mounted count (a topic replays its last value to new listeners).
-  const winX = useTopic<{ label: string; at: number }>("apps", "winx", { enabled: !isSample && config.showStart && !!config.winX });
+  // Win+X and the Windows key (options): Rust takes the keys and names the dock on the pointer's
+  // screen. Only presses after this tile mounted count (a topic replays its last value to new
+  // listeners).
+  const takeX = !!config.winX;
+  const takeWin = !!config.ownStart && config.winKey !== false;
+  const hookOn = !isSample && config.showStart && (takeX || takeWin);
+  useEffect(() => {
+    if (hookOn) call("apps", "keys_take", { x: takeX, win: takeWin }).catch(() => {});
+  }, [hookOn, takeX, takeWin]);
+  const winX = useTopic<{ label: string; at: number; key?: "x" | "win" }>("apps", "winx", { enabled: hookOn });
   const mountedAt = useRef(Date.now());
   const lastWinX = useRef(0);
   useEffect(() => {
     if (!winX || winX.label !== WINDOW_LABEL || winX.at <= mountedAt.current || winX.at === lastWinX.current) return;
     lastWinX.current = winX.at;
-    // A second Win+X closes it, as in Windows.
+    // Pressed again, the same menu closes, as in Windows.
+    const kind = winX.key === "win" ? "start" : "menu";
     const cur = usePopup.getState().open;
-    if (cur?.key === START_KEY && cur.kind === "menu") closePopup();
-    else show("menu", START_KEY);
+    if (cur?.key === START_KEY && cur.kind === kind) closePopup();
+    else show(kind, START_KEY);
   }, [winX, show]);
 
   // ---- hover: names and previews ----------------------------------------------------------------

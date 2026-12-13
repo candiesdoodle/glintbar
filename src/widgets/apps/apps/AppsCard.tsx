@@ -95,6 +95,11 @@ export function AppsCard({ config: own, setConfig, isSample }: CardProps<AppsCon
             <Toggle checked={!!config.ownStart} onChange={(ownStart) => setConfig({ ownStart })} label="GlintBar Start" />
           </SettingRow>
         )}
+        {config.showStart && config.ownStart && (
+          <SettingRow label="Windows key opens GlintBar Start" description="Ctrl+Esc still opens Windows' Start. Where an app runs as administrator, Windows' Start opens.">
+            <Toggle checked={config.winKey !== false} onChange={(winKey) => setConfig({ winKey })} label="Windows key opens GlintBar Start" />
+          </SettingRow>
+        )}
         {config.showStart && (
           <SettingRow label="Win+X opens this menu" description="The Start button's right-click menu, above the dock, instead of Windows' own.">
             <Toggle checked={!!config.winX} onChange={(winX) => setConfig({ winX })} label="Win+X opens this menu" />

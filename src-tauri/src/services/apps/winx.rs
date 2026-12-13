@@ -257,12 +257,16 @@ pub fn run(id: &str) -> SvcResult<()> {
     Err(SvcError::bad_args("unknown quick menu item"))
 }
 
-// ---- taking over Win+X ---------------------------------------------------------------------------
+// ---- taking over Win+X and the Windows key ------------------------------------------------------
 //
-// Windows keeps Win+X for itself (RegisterHotKey refuses it), so a low-level keyboard hook takes
-// the X away while a Windows key is down and tells the dock instead. The hook exists only while
-// the `apps/winx` topic is subscribed: the Apps tile subscribes when "Win+X opens this menu" is
-// on and the dock is shown. Its own thread with a message loop; the callback does no more than
+// Windows keeps Win+X and the Windows key for itself (RegisterHotKey refuses them), so a
+// low-level keyboard hook takes them and tells the dock instead:
+// - Win+X: the X is taken away while a Windows key is down.
+// - The Windows key alone (pressed and released with no other key in between): a masking key is
+//   sent before its release passes on, so Windows doesn't open Start; Win+E and other shortcuts
+//   are untouched, and Ctrl+Esc still opens Windows' Start.
+// `keys_take` says which of the two the dock wants. The hook exists only while the `apps/winx`
+// topic is subscribed: the Apps tile subscribes while either option is on and the dock is shown. Its own thread with a message loop; the callback does no more than
 // compare a few numbers (Windows drops hooks that are slow to answer). Input to an elevated
 // window never reaches it, so there Windows' own menu still opens.
 
@@ -288,6 +292,12 @@ static HOOK_RUNNING: AtomicBool = AtomicBool::new(false);
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 /// The X of a Win+X we took is still down (its repeats and its release are taken too).
 static X_TAKEN: AtomicBool = AtomicBool::new(false);
+/// What the dock wants taken (`keys_take`).
+static TAKE_X: AtomicBool = AtomicBool::new(true);
+static TAKE_WIN: AtomicBool = AtomicBool::new(false);
+/// A Windows key is down, and no other key was pressed since.
+static WIN_HELD: AtomicBool = AtomicBool::new(false);
+static WIN_ALONE: AtomicBool = AtomicBool::new(false);
 
 const VK_X: u32 = 0x58;
 /// An unassigned key: pressed while Windows is down, so releasing Windows doesn't open Start.
@@ -300,6 +310,14 @@ struct WinXPressed {
     label: String,
     /// Unix ms; a new value per press.
     at: u64,
+    /// "x" (Win+X: the quick menu) or "win" (the Windows key alone: Start).
+    key: &'static str,
+}
+
+/// Which keys the dock takes while the hook runs.
+pub fn keys_take(x: bool, win: bool) {
+    TAKE_X.store(x, Ordering::SeqCst);
+    TAKE_WIN.store(win, Ordering::SeqCst);
 }
 
 fn down(vk: VIRTUAL_KEY) -> bool {
@@ -325,8 +343,28 @@ fn mask_windows_key() {
     }
 }
 
+/// The masking key, then the release of the Windows key `win`.
+fn release_after_mask(win: VIRTUAL_KEY) {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(VK_MASK, false), key(VK_MASK, true), key(win, true)];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 /// Off the hook's thread: which dock is on the pointer's screen, then tell the UI.
-fn announce() {
+fn announce(key: &'static str) {
     let app = HOOK_APP.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let Some(app) = app else { return };
     std::thread::spawn(move || {
@@ -342,22 +380,47 @@ fn announce() {
             }
         }
         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-        crate::events::emit(&app, "apps", "winx", &WinXPressed { label, at });
+        crate::events::emit(&app, "apps", "winx", &WinXPressed { label, at, key });
     });
 }
 
 unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam.0 != 0 {
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        if info.vkCode == VK_X && info.flags.0 & LLKHF_INJECTED.0 == 0 {
-            let msg = wparam.0 as u32;
-            if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+        let msg = wparam.0 as u32;
+        let injected = info.flags.0 & LLKHF_INJECTED.0 != 0;
+        let is_win = info.vkCode == VK_LWIN.0 as u32 || info.vkCode == VK_RWIN.0 as u32;
+        let key_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        if !injected {
+            if is_win && key_down {
+                // The first press (not its repeats) starts a possible "Windows key alone".
+                if !WIN_HELD.swap(true, Ordering::SeqCst) {
+                    WIN_ALONE.store(true, Ordering::SeqCst);
+                }
+            } else if is_win {
+                let alone = WIN_ALONE.swap(false, Ordering::SeqCst);
+                WIN_HELD.store(false, Ordering::SeqCst);
+                let other = down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU);
+                if alone && !other && TAKE_WIN.load(Ordering::SeqCst) {
+                    // The real release is held back and sent again after the masking key, so
+                    // Windows sees a shortcut, not a lone press (injected input queues behind
+                    // the event being handled, so sending only the mask could arrive too late).
+                    release_after_mask(VIRTUAL_KEY(info.vkCode as u16));
+                    announce("win");
+                    return LRESULT(1);
+                }
+            } else if key_down {
+                WIN_ALONE.store(false, Ordering::SeqCst);
+            }
+        }
+        if info.vkCode == VK_X && !injected && TAKE_X.load(Ordering::SeqCst) {
+            if key_down {
                 let win = down(VK_LWIN) || down(VK_RWIN);
                 let other = down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU);
                 if win && !other {
                     if !X_TAKEN.swap(true, Ordering::SeqCst) {
                         mask_windows_key();
-                        announce();
+                        announce("x");
                     }
                     return LRESULT(1);
                 }
@@ -390,7 +453,11 @@ pub fn start_hook(app: AppHandle, _generation: u64) {
                 }
             };
             HOOK_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
-            tracing::info!("Win+X: opens GlintBar's quick menu");
+            tracing::info!(
+                win_x = TAKE_X.load(Ordering::SeqCst),
+                windows_key = TAKE_WIN.load(Ordering::SeqCst),
+                "keyboard hook on: GlintBar takes Win+X and/or the Windows key"
+            );
             // Asked to stop before the thread id was known: don't wait for a WM_QUIT.
             if HOOK_WANTED.load(Ordering::SeqCst) {
                 let mut msg = MSG::default();
@@ -399,7 +466,9 @@ pub fn start_hook(app: AppHandle, _generation: u64) {
             HOOK_THREAD.store(0, Ordering::SeqCst);
             let _ = unsafe { UnhookWindowsHookEx(hook) };
             X_TAKEN.store(false, Ordering::SeqCst);
-            tracing::info!("Win+X: back to Windows' menu");
+            WIN_HELD.store(false, Ordering::SeqCst);
+            WIN_ALONE.store(false, Ordering::SeqCst);
+            tracing::info!("keyboard hook off: Win+X and the Windows key are Windows' again");
         }
         HOOK_RUNNING.store(false, Ordering::SeqCst);
         // Wanted again in the instant after the last check: keep this thread (start_hook saw it

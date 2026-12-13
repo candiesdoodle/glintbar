@@ -259,6 +259,7 @@ mockService("apps", {
     ],
   }),
   quick_menu_run: ({ id }: { id: string }) => console.info("[mock] quick menu", id),
+  keys_take: () => undefined,
   start_account: () => ({
     name: "You",
     picture: null,

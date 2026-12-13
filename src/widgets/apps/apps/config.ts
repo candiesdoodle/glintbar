@@ -17,6 +17,8 @@ export interface AppsConfig extends WidgetConfig {
   winX?: boolean;
   /** The Start button opens GlintBar Start instead of Windows' Start menu. */
   ownStart?: boolean;
+  /** With ownStart: the Windows key opens it too (keyboard hook). Undefined = on. */
+  winKey?: boolean;
   /** GlintBar Start's pins; undefined until first seeded from Windows' usual ones. */
   startPins?: AppEntry[];
   /** How GlintBar Start lists all apps. */

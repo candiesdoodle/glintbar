@@ -2,9 +2,17 @@ import { ChevronUp, Settings2, SquareStack } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { call, useService } from "../../../core/backend";
 import { describeError } from "../../../core/http";
+import { WINDOW_LABEL } from "../../../core/windowLabel";
 import { defineWidget, type CardProps, type TileProps } from "../../../core/widget";
 import { Button, CardFrame, EmptyState, ErrorState, Section, Skeleton, TileFrame } from "../../../ui";
 import type { TrayIcon, TrayList } from "../shared/types";
+
+/** Opens Windows' "hidden icons" flyout; Rust moves it beside `el` (the tile) when given. */
+function openOverflow(el?: Element | null): Promise<unknown> {
+  const r = el?.getBoundingClientRect();
+  const at = r ? { label: WINDOW_LABEL, left: r.left, top: r.top, width: r.width, height: r.height } : {};
+  return call("system", "tray_overflow", at);
+}
 
 function TrayTile({ size, isSample }: TileProps) {
   // Asked once: whether this Windows lets GlintBar list the icons does not change while it runs.
@@ -18,7 +26,7 @@ function TrayTile({ size, isSample }: TileProps) {
       onClick={(e) => {
         if (!direct) return;
         e.stopPropagation();
-        call("system", "tray_overflow").catch((err) => console.warn("tray: could not open the flyout", err));
+        openOverflow(e.currentTarget).catch((err) => console.warn("tray: could not open the flyout", err));
       }}
     >
       <TileFrame padded={false} className="justify-center" title={direct ? "Hidden icons" : "Tray icons"}>
@@ -72,7 +80,7 @@ function TrayCard(_: CardProps) {
   const list = useService<TrayList>("system", "tray_list", undefined, { refreshMs: 3000 });
   const [error, setError] = useState<string | null>(null);
   const data = list.data;
-  const openOverflow = () => call("system", "tray_overflow").catch((e) => setError(describeError(e)));
+  const showOverflow = () => openOverflow().catch((e) => setError(describeError(e)));
   const openSettings = () => call("shell", "open", { target: "ms-settings:taskbar" }).catch(() => {});
   const main = data?.icons.filter((i) => !i.overflow) ?? [];
   const hidden = data?.icons.filter((i) => i.overflow) ?? [];
@@ -84,7 +92,7 @@ function TrayCard(_: CardProps) {
       icon={SquareStack}
       footer={
         <>
-          <Button size="sm" icon={ChevronUp} onClick={openOverflow}>
+          <Button size="sm" icon={ChevronUp} onClick={showOverflow}>
             Hidden icons
           </Button>
           <Button size="sm" variant="ghost" icon={Settings2} onClick={openSettings}>

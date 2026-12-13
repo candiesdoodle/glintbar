@@ -105,7 +105,7 @@ fn register_windows(reg: &mut Registrar) {
     reg.add_blocking("system", "language_next", |_app: AppHandle, _: NoArgs| language::next());
     reg.add_blocking("system", "tray_list", |_app: AppHandle, _: NoArgs| tray::list());
     reg.add_blocking("system", "tray_click", |_app: AppHandle, a: tray::ClickArgs| tray::click(a));
-    reg.add_blocking("system", "tray_overflow", |_app: AppHandle, _: NoArgs| tray::open_overflow());
+    reg.add_blocking("system", "tray_overflow", |app: AppHandle, a: tray::OverflowArgs| tray::open_overflow(&app, a));
     reg.add_blocking("system", "notifications_toggle", |_app: AppHandle, _: NoArgs| shell_actions::toggle_notifications());
     reg.add_blocking("system", "quick_settings_open", |_app: AppHandle, _: NoArgs| shell_actions::open_quick_settings());
     reg.add_blocking("system", "show_desktop", |_app: AppHandle, _: NoArgs| desktop::show_desktop());

@@ -4,11 +4,14 @@
 //!
 //! This works where the classic toolbar exists: Windows 10 and Windows 11 before the XAML
 //! tray (22H2). There `list` reports `supported: false` and the UI offers Windows' own
-//! overflow flyout instead.
+//! overflow flyout instead. Windows places that flyout by its own (hidden) taskbar, so it is
+//! moved next to the dock tile that opened it.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use windows::core::{w, PCWSTR};
@@ -19,11 +22,15 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Controls::{TBBUTTON, TBSTATE_HIDDEN, TB_BUTTONCOUNT, TB_GETBUTTON, TB_GETBUTTONTEXTW};
+use windows::core::BOOL;
+use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, FindWindowExW, FindWindowW, GetWindowThreadProcessId, IsWindow, PostMessageW,
-    SendMessageTimeoutW, HICON, SMTO_ABORTIFHUNG, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_RBUTTONDOWN, WM_RBUTTONUP,
+    AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
+    GetForegroundWindow, IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW, SetWindowPos, HICON, SMTO_ABORTIFHUNG, SWP_NOACTIVATE,
+    SWP_NOSIZE, SWP_NOZORDER, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
+
+use tauri::{AppHandle, Manager};
 
 use crate::error::{SvcError, SvcResult};
 
@@ -268,11 +275,167 @@ pub fn click(args: ClickArgs) -> SvcResult<()> {
     Ok(())
 }
 
+/// The tile that opens the flyout: its dock window and its box in that page (CSS px).
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OverflowArgs {
+    pub label: Option<String>,
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Where the flyout goes: the tile's box and its monitor, in physical screen pixels.
+struct Placement {
+    tile: (i32, i32, i32, i32),
+    monitor: (i32, i32, i32, i32),
+    scale: f64,
+}
+
+fn placement(app: &AppHandle, args: &OverflowArgs) -> Option<Placement> {
+    let label = args.label.as_deref()?;
+    if args.width <= 0.0 || args.height <= 0.0 {
+        return None;
+    }
+    let window = app.get_webview_window(label)?;
+    let origin = window.inner_position().ok()?;
+    let scale = window.scale_factor().ok()?;
+    let monitor = window.current_monitor().ok()??;
+    let at = |v: f64| (v * scale).round() as i32;
+    let tile = (
+        origin.x + at(args.left),
+        origin.y + at(args.top),
+        origin.x + at(args.left + args.width),
+        origin.y + at(args.top + args.height),
+    );
+    let (mp, ms) = (monitor.position(), monitor.size());
+    Some(Placement { tile, monitor: (mp.x, mp.y, mp.x + ms.width as i32, mp.y + ms.height as i32), scale })
+}
+
+/// Top-left corner for a `w` x `h` flyout beside the tile, on the side away from the screen edge
+/// the dock is on, kept on the tile's monitor.
+fn flyout_origin(p: &Placement, w: i32, h: i32) -> (i32, i32) {
+    let (tl, tt, tr, tb) = p.tile;
+    let (ml, mt, mr, mb) = p.monitor;
+    let gap = (8.0 * p.scale).round() as i32;
+    let margin = (6.0 * p.scale).round() as i32;
+    let (cx, cy) = ((tl + tr) / 2, (tt + tb) / 2);
+    // The dock edge is the one nearest to the tile.
+    let near = [(tt - mt, 't'), (mb - tb, 'b'), (tl - ml, 'l'), (mr - tr, 'r')];
+    let edge = near.iter().min_by_key(|(d, _)| *d).map(|(_, e)| *e).unwrap_or('b');
+    let (x, y) = match edge {
+        't' => (cx - w / 2, tb + gap),
+        'l' => (tr + gap, cy - h / 2),
+        'r' => (tl - gap - w, cy - h / 2),
+        _ => (cx - w / 2, tt - gap - h),
+    };
+    let clamp = |v: i32, lo: i32, hi: i32| if hi < lo { lo } else { v.clamp(lo, hi) };
+    (clamp(x, ml + margin, mr - margin - w), clamp(y, mt + margin, mb - margin - h))
+}
+
+/// The visible overflow flyout: the XAML one on Windows 11, the classic one on Windows 10.
+fn find_flyout() -> Option<HWND> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let found = unsafe { &mut *(lparam.0 as *mut isize) };
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return BOOL(1);
+        }
+        let mut buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+        let class = String::from_utf16_lossy(&buf[..len.max(0) as usize]);
+        if class == "TopLevelWindowForOverflowXamlIsland" || class == "NotifyIconOverflowWindow" {
+            *found = hwnd.0 as isize;
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut found: isize = 0;
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut isize as isize));
+    }
+    (found != 0).then(|| HWND(found as *mut c_void))
+}
+
+/// When the flyout last went away, and whether a thread is watching it now.
+static FLYOUT_CLOSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static FLYOUT_WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// A press on the tile closes an open flyout before the click arrives: within this long after it
+/// went away, the click was that press, not a request to open it again.
+const JUST_CLOSED: Duration = Duration::from_millis(500);
+
+fn just_closed() -> bool {
+    let at = *FLYOUT_CLOSED_AT.lock().unwrap_or_else(|p| p.into_inner());
+    at.map(|t| t.elapsed() < JUST_CLOSED).unwrap_or(false)
+}
+
+/// Notes when the flyout closes (checked every 40 ms while it is open, at most two minutes).
+fn watch_flyout() {
+    if FLYOUT_WATCHED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let started = Instant::now();
+        while find_flyout().is_some() && started.elapsed() < Duration::from_secs(120) {
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        *FLYOUT_CLOSED_AT.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+        FLYOUT_WATCHED.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Waits (up to a second) for the flyout to appear and moves it beside the tile.
+fn move_flyout(p: &Placement) {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(1000) {
+        if let Some(hwnd) = find_flyout() {
+            let mut r = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut r) }.is_err() {
+                return;
+            }
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            if w <= 0 || h <= 0 {
+                std::thread::sleep(Duration::from_millis(15));
+                continue;
+            }
+            let (x, y) = flyout_origin(p, w, h);
+            if (x, y) != (r.left, r.top) {
+                let moved = unsafe { SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+                if let Err(e) = moved {
+                    tracing::info!("tray: could not move the hidden-icons flyout: {e}");
+                }
+            }
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
 /// The fallback where icons can't be listed: Windows' own "Show hidden icons" flyout (Win+B
-/// focuses the notification area; Enter opens the overflow chevron).
-pub fn open_overflow() -> SvcResult<()> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+/// focuses the notification area; Enter opens the overflow chevron), moved beside the tile.
+///
+/// It toggles: with the flyout open (or closed a moment ago by this same click) nothing is sent.
+/// Win+B and Enter then would land on an icon inside the notification area and start its app.
+pub fn open_overflow(app: &AppHandle, args: OverflowArgs) -> SvcResult<()> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
+    if let Some(open) = find_flyout() {
+        // Esc only goes to the window in front: close it that way when it is the flyout.
+        if unsafe { GetForegroundWindow() } == open {
+            super::util::send_combo(&[VK_ESCAPE])?;
+        }
+        return Ok(());
+    }
+    if just_closed() {
+        return Ok(());
+    }
+    let place = placement(app, &args);
     super::util::win_plus('B')?;
-    std::thread::sleep(std::time::Duration::from_millis(120));
-    super::util::send_combo(&[VK_RETURN])
+    std::thread::sleep(Duration::from_millis(120));
+    super::util::send_combo(&[VK_RETURN])?;
+    if let Some(p) = place {
+        move_flyout(&p);
+    }
+    watch_flyout();
+    Ok(())
 }

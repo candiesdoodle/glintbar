@@ -138,7 +138,12 @@ function scheduleFocusCheck(): void {
 /** Global listeners: take focus while a text field is focused, give it back afterwards. */
 export function installFocusHandling(): void {
   document.addEventListener("focusin", (e) => {
-    if (isTextInput(e.target)) setFocusable(true);
+    if (!isTextInput(e.target)) return;
+    // Believed focusable, yet another window has the keyboard (the dock was hidden under a
+    // full-screen app while it held the focus, and never let go): ask again, or the typing
+    // would go to that window.
+    if (focusable && !document.hasFocus()) focusable = false;
+    setFocusable(true);
   });
   document.addEventListener("focusout", () => {
     setTimeout(() => {

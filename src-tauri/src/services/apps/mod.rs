@@ -28,6 +28,8 @@ mod pins;
 #[cfg(windows)]
 mod util;
 #[cfg(windows)]
+mod winx;
+#[cfg(windows)]
 mod wnd;
 
 use crate::registry::Registrar;
@@ -47,7 +49,7 @@ mod win {
     use serde::Deserialize;
     use tauri::AppHandle;
 
-    use super::{capture, files, hook, icons, installed, jumplist, pins, wnd};
+    use super::{capture, files, hook, icons, installed, jumplist, pins, winx, wnd};
     use crate::error::{SvcError, SvcResult};
     use crate::registry::{run_blocking, NoArgs, Registrar};
     use crate::services::core::launch::{open, OpenArgs};
@@ -75,6 +77,11 @@ mod win {
     #[derive(Deserialize)]
     struct HwndArgs {
         hwnd: i64,
+    }
+
+    #[derive(Deserialize)]
+    struct QuickRunArgs {
+        id: String,
     }
 
     #[derive(Deserialize)]
@@ -178,6 +185,8 @@ mod win {
             wnd::open_quick_menu();
             Ok(())
         });
+        reg.add_blocking("apps", "quick_menu_items", |_app: AppHandle, _: NoArgs| winx::quick_menu());
+        reg.add_blocking("apps", "quick_menu_run", |_app: AppHandle, a: QuickRunArgs| winx::run(&a.id));
 
         // Icons and previews.
         reg.add_blocking("apps", "icon", |_app: AppHandle, a: IconArgs| icons::icon(&a.source, a.size.unwrap_or(64)));

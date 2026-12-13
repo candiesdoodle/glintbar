@@ -25,6 +25,7 @@ import { SAMPLE_PINS } from "../shared/sample";
 import { useWindows } from "../shared/useWindows";
 import { isGroup, type AppEntry, type Pin, type PinGroup } from "../types";
 import { AppMenu } from "./AppMenu";
+import { QuickMenu } from "./QuickMenu";
 import { AppVisual } from "./AppVisual";
 import { metrics, useAppsView, type AppsConfig } from "./config";
 import { GroupPanel } from "./GroupPanel";
@@ -544,13 +545,14 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
         onClick: (e) => {
           e.stopPropagation();
           setLabelFor(null);
+          closePopup();
           call("apps", "start_menu").catch(() => {});
         },
         onContextMenu: (e) => {
           e.preventDefault();
           e.stopPropagation();
           setLabelFor(null);
-          call("apps", "quick_menu").catch(() => {});
+          show("menu", START_KEY);
         },
       };
   const bindMagnified = (key: string): ItemHandlers => {
@@ -676,6 +678,7 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
       )}
       {labelText && labelEl && !popup && !drag?.started && hovered === labelFor && <HoverLabel anchor={anchorOf(labelEl)} text={labelText} />}
 
+      {popup?.kind === "menu" && popup.key === START_KEY && <QuickMenu anchor={popup.anchor} keepOpenOn={keepOn} />}
       {popup?.kind === "menu" && popupApp && (
         <AppMenu
           app={popupApp}

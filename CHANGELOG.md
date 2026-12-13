@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Right-clicking the Start button opens GlintBar's own quick menu right above it, with the rows of
+  Windows' Win+X menu in the system's language (Terminal, Task Manager, Settings, Shut down or sign
+  out, ...). Windows' own menu opened by its hidden taskbar instead, away from the dock.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

@@ -228,6 +228,37 @@ mockService("apps", {
   reveal: ({ path }: { path: string }) => console.info("[mock] reveal", path),
   start_menu: () => console.info("[mock] Start"),
   quick_menu: () => console.info("[mock] Win+X"),
+  quick_menu_items: () => ({
+    groups: [
+      [
+        { id: "ms-settings:appsfeatures", name: "Installed apps" },
+        { id: "ms-settings:powersleep", name: "Power Options" },
+        { id: "lnk:Group3/07 - Event Viewer.lnk", name: "Event Viewer" },
+        { id: "ms-settings:about", name: "System" },
+        { id: "lnk:Group3/05 - Device Manager.lnk", name: "Device Manager" },
+        { id: "ms-settings:network-status", name: "Network Connections" },
+        { id: "lnk:Group3/04 - Disk Management.lnk", name: "Disk Management" },
+        { id: "lnk:Group3/03 - Computer Management.lnk", name: "Computer Management" },
+        { id: "terminal", name: "Terminal" },
+        { id: "terminal-admin", name: "Terminal (Admin)" },
+      ],
+      [
+        { id: "lnk:Group2/5 - Task Manager.lnk", name: "Task Manager" },
+        { id: "ms-settings:", name: "Settings" },
+        { id: "lnk:Group2/3 - Windows Explorer.lnk", name: "File Explorer" },
+        { id: "lnk:Group2/2 - Search.lnk", name: "Search" },
+        { id: "lnk:Group2/1 - Run.lnk", name: "Run" },
+      ],
+      [{ id: "lnk:Group1/1 - Desktop.lnk", name: "Desktop" }],
+    ],
+    power: [
+      { id: "power:signout", name: "Sign out" },
+      { id: "power:sleep", name: "Sleep" },
+      { id: "power:shutdown", name: "Shut down" },
+      { id: "power:restart", name: "Restart" },
+    ],
+  }),
+  quick_menu_run: ({ id }: { id: string }) => console.info("[mock] quick menu", id),
   jump_list: ({ aumid, exe }: { aumid?: string; exe?: string }) => jumpFor(aumid, exe),
   list_folder: ({ path }: { path: string }): FolderEntry[] =>
     path.toLowerCase().includes("downloads") ? DOWNLOADS : DOWNLOADS.slice(1, 6).map((e) => ({ ...e, path: e.path.replace(DL, path) })),

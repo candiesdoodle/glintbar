@@ -46,6 +46,11 @@ pub fn run() {
     let setup_hooks = parts.setup;
 
     let built = tauri::Builder::default()
+        // No raw keyboard/mouse input for the window toolkit (nothing here reads device events).
+        // While a process is registered for raw input and its window is in front, Windows does
+        // not call that process's own low-level keyboard hooks: with the dock focused (Start's
+        // search box), the Windows key and Win+X went past the Apps slice's hook to Windows.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // Must be the first plugin: a second launch hands over to this instance and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             services::shell::on_second_instance(app);

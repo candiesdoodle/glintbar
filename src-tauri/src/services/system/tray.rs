@@ -9,7 +9,9 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use windows::core::{w, PCWSTR};
@@ -24,7 +26,7 @@ use windows::core::BOOL;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
-    IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW, SetWindowPos, HICON, SMTO_ABORTIFHUNG, SWP_NOACTIVATE,
+    GetForegroundWindow, IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW, SetWindowPos, HICON, SMTO_ABORTIFHUNG, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 
@@ -355,10 +357,38 @@ fn find_flyout() -> Option<HWND> {
     (found != 0).then(|| HWND(found as *mut c_void))
 }
 
+/// When the flyout last went away, and whether a thread is watching it now.
+static FLYOUT_CLOSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static FLYOUT_WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// A press on the tile closes an open flyout before the click arrives: within this long after it
+/// went away, the click was that press, not a request to open it again.
+const JUST_CLOSED: Duration = Duration::from_millis(500);
+
+fn just_closed() -> bool {
+    let at = *FLYOUT_CLOSED_AT.lock().unwrap_or_else(|p| p.into_inner());
+    at.map(|t| t.elapsed() < JUST_CLOSED).unwrap_or(false)
+}
+
+/// Notes when the flyout closes (checked every 40 ms while it is open, at most two minutes).
+fn watch_flyout() {
+    if FLYOUT_WATCHED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let started = Instant::now();
+        while find_flyout().is_some() && started.elapsed() < Duration::from_secs(120) {
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        *FLYOUT_CLOSED_AT.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+        FLYOUT_WATCHED.store(false, Ordering::SeqCst);
+    });
+}
+
 /// Waits (up to a second) for the flyout to appear and moves it beside the tile.
 fn move_flyout(p: &Placement) {
-    let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_millis(1000) {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(1000) {
         if let Some(hwnd) = find_flyout() {
             let mut r = RECT::default();
             if unsafe { GetWindowRect(hwnd, &mut r) }.is_err() {
@@ -366,7 +396,7 @@ fn move_flyout(p: &Placement) {
             }
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             if w <= 0 || h <= 0 {
-                std::thread::sleep(std::time::Duration::from_millis(15));
+                std::thread::sleep(Duration::from_millis(15));
                 continue;
             }
             let (x, y) = flyout_origin(p, w, h);
@@ -378,20 +408,34 @@ fn move_flyout(p: &Placement) {
             }
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        std::thread::sleep(Duration::from_millis(15));
     }
 }
 
 /// The fallback where icons can't be listed: Windows' own "Show hidden icons" flyout (Win+B
 /// focuses the notification area; Enter opens the overflow chevron), moved beside the tile.
+///
+/// It toggles: with the flyout open (or closed a moment ago by this same click) nothing is sent.
+/// Win+B and Enter then would land on an icon inside the notification area and start its app.
 pub fn open_overflow(app: &AppHandle, args: OverflowArgs) -> SvcResult<()> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
+    if let Some(open) = find_flyout() {
+        // Esc only goes to the window in front: close it that way when it is the flyout.
+        if unsafe { GetForegroundWindow() } == open {
+            super::util::send_combo(&[VK_ESCAPE])?;
+        }
+        return Ok(());
+    }
+    if just_closed() {
+        return Ok(());
+    }
     let place = placement(app, &args);
     super::util::win_plus('B')?;
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    std::thread::sleep(Duration::from_millis(120));
     super::util::send_combo(&[VK_RETURN])?;
     if let Some(p) = place {
         move_flyout(&p);
     }
+    watch_flyout();
     Ok(())
 }

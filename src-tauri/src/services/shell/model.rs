@@ -450,6 +450,14 @@ fn virtual_key(name: &str) -> Option<u32> {
     }
 }
 
+/// For a maximised window without a title bar that covers its whole monitor (`monitor`, with
+/// work area `work`): full screen when Windows reports an exclusive full-screen app, or when
+/// something reserves space on that monitor, since a merely maximised window stops at the work
+/// area. With nothing reserved the two look the same, and it counts as maximised.
+pub fn maximized_is_full_screen(monitor: &Rect, work: &Rect, exclusive: bool) -> bool {
+    exclusive || !work.covers(monitor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,6 +522,17 @@ mod tests {
         let m = Rect::new(0, 0, 1920, 1080);
         assert_eq!(edge_for_point(m, 100), Edge::Top);
         assert_eq!(edge_for_point(m, 900), Edge::Bottom);
+    }
+
+    #[test]
+    fn maximised_borderless_windows() {
+        let monitor = Rect { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let reserved = Rect { left: 0, top: 0, right: 2560, bottom: 1390 };
+        // The dock's strip is reserved and the window covers it: a borderless game.
+        assert!(maximized_is_full_screen(&monitor, &reserved, false));
+        // Nothing reserved (auto-hide): could be any maximised frameless app.
+        assert!(!maximized_is_full_screen(&monitor, &monitor, false));
+        assert!(maximized_is_full_screen(&monitor, &monitor, true));
     }
 
     #[test]

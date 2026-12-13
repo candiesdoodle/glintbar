@@ -280,8 +280,10 @@ fn covers_its_monitor(hwnd: HWND) -> Option<String> {
     if zoomed {
         // A maximised window without a title bar (many Electron and media apps) fills the whole
         // screen whenever nothing reserves space there (auto-hide on, no taskbar on that screen).
-        // That is not full screen unless Windows reports an exclusive full-screen app.
-        return if quns_exclusive() { Some(mon.id) } else { None };
+        // That is not full screen unless Windows reports an exclusive full-screen app, or space
+        // is reserved on that screen and the window covers it anyway (borderless games that
+        // keep the maximised style): a maximised window stops at the work area.
+        return if super::model::maximized_is_full_screen(&mon.monitor, &mon.work, quns_exclusive()) { Some(mon.id) } else { None };
     }
     if !has_caption || quns_full_screen() {
         Some(mon.id)

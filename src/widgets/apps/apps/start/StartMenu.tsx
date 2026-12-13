@@ -320,7 +320,7 @@ export function StartMenu(p: StartMenuProps) {
                         onContextMenu={(ev) => appMenuAt(e, ev)}
                         className="flex flex-col items-center gap-1.5 rounded-xl px-1 py-2 hover:bg-hover"
                       >
-                        <AppIcon source={e.icon} name={e.name} size={30} />
+                        <LazyIcon source={e.icon} name={e.name} size={30} />
                         <span className="w-full truncate text-center text-[11px] text-fg">{e.name}</span>
                       </button>
                     ))}
@@ -334,7 +334,7 @@ export function StartMenu(p: StartMenuProps) {
                       onContextMenu={(ev) => appMenuAt(e, ev)}
                       className="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover"
                     >
-                      <AppIcon source={e.icon} name={e.name} size={24} />
+                      <LazyIcon source={e.icon} name={e.name} size={24} />
                       <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{e.name}</span>
                     </button>
                   ))
@@ -417,6 +417,35 @@ export function StartMenu(p: StartMenuProps) {
         )}
       </div>
     </FloatingPanel>
+  );
+}
+
+/**
+ * All apps can be hundreds of rows: an icon is only asked for once its row scrolls near the
+ * view, so opening Start costs a screenful of icon lookups, not one per installed app.
+ */
+function LazyIcon({ source, name, size }: { source: string; name: string; size: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((x) => x.isIntersecting)) {
+          setSeen(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return (
+    <span ref={ref} className="grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      {seen ? <AppIcon source={source} name={name} size={size} /> : <span className="rounded-[22%] bg-track" style={{ width: size * 0.86, height: size * 0.86 }} />}
+    </span>
   );
 }
 

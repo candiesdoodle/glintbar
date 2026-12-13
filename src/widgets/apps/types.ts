@@ -110,3 +110,16 @@ export interface Capture {
   copied: boolean;
   thumb: string | null;
 }
+
+/** A row of the Start button's quick menu (apps.quick_menu_items). */
+export interface QuickItem {
+  id: string;
+  name: string;
+}
+
+export interface QuickMenu {
+  /** Top to bottom; a divider between groups. */
+  groups: QuickItem[][];
+  /** "Shut down or sign out". */
+  power: QuickItem[];
+}

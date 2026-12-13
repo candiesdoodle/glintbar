@@ -333,7 +333,7 @@ fn check_now() {
     if let Ok(mut list) = WATCHED.lock() {
         *list = watched;
     }
-    window::set_watch_result(start_open, start_monitor, desktop, result);
+    window::set_watch_result(start_open, start_monitor, desktop, result, raw_front);
 }
 
 // ---- clicks outside / Esc while a card or menu is open -------------------------------------------

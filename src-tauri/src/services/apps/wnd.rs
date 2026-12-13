@@ -95,7 +95,8 @@ fn window_prop_aumid(hwnd: HWND) -> Option<String> {
 
 /// The program in a window's relaunch command (lower case, only if it exists). Apps that give
 /// their windows an app id of their own set it, e.g. Steam: the window belongs to
-/// steamwebhelper.exe, the command starts steam.exe.
+/// steamwebhelper.exe, the command starts steam.exe; League of Legends: LeagueClientUx.exe and
+/// LeagueClient.exe.
 fn window_relaunch_exe(hwnd: HWND) -> Option<String> {
     let command = unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
@@ -108,7 +109,9 @@ fn window_relaunch_exe(hwnd: HWND) -> Option<String> {
         let end = command.to_lowercase().find(".exe")? + 4;
         command.get(..end)?.to_string()
     };
-    let path = path.trim().to_lowercase();
+    // Some apps write forward slashes (League of Legends: "D:/Riot Games/..."); the shell only
+    // takes back slashes, and the exe is compared with process paths, which use them too.
+    let path = path.trim().replace('/', "\\").to_lowercase();
     if path.ends_with(".exe") && Path::new(&path).is_file() {
         Some(path)
     } else {

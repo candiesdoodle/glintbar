@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Windows' hidden-icons flyout, opened from the Tray tile, now appears right above the tile (or
+  beside it, for a dock on another edge) instead of where the hidden Windows taskbar would have it.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

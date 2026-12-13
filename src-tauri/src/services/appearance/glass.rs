@@ -13,7 +13,9 @@
 //!
 //! Rate: full rate (maxFps) while the strip changes. When a cheap hash of the downsampled strip
 //! has not changed for 1 s, it rests: one tiny probe every 200 ms, after 10 s every 500 ms, and
-//! nothing is encoded or sent. Paused completely (one check per second, no capture) while the
+//! nothing is encoded or sent. When it has changed on every probe for 3 s (a game or video playing
+//! behind the dock), it slows to 6 fps: the glass still moves, at a fraction of the cost, while
+//! short bursts (a window dragged behind the bar) keep the full rate. Paused completely (one check per second, no capture) while the
 //! dock is hidden, a fullscreen game/video/presentation is in front, battery saver is on, or the
 //! session is locked. Unsubscribing from `appearance/glass` ends the thread.
 //!
@@ -37,6 +39,11 @@ use crate::error::{SvcError, SvcResult};
 use crate::events;
 use crate::registry::{NoArgs, Registrar};
 use crate::subscriptions;
+
+/// Changing on every probe for this long: something plays behind the dock (see the module notes).
+const BUSY_AFTER: Duration = Duration::from_secs(3);
+/// The rate then: about 6 fps.
+const BUSY_INTERVAL: Duration = Duration::from_millis(166);
 
 const TOPIC_KEY: &str = "appearance/glass";
 const MAGIC: u32 = 0x3153_4c47; // "GLS1" as little-endian bytes
@@ -536,6 +543,7 @@ fn run(app: AppHandle, generation: u64) {
     let mut walls = WallpaperCache::default();
     let mut last_hash: u64 = 0;
     let mut still_since: Option<Instant> = None;
+    let mut busy_since: Option<Instant> = None;
     let mut last_check: Option<Instant> = None;
     let mut pause: Option<&'static str> = None;
     let mut was_locked = false;
@@ -579,6 +587,7 @@ fn run(app: AppHandle, generation: u64) {
         if dirty {
             last_hash = 0;
             still_since = None;
+            busy_since = None;
         }
 
         // Pause checks, at most twice a second.
@@ -614,6 +623,7 @@ fn run(app: AppHandle, generation: u64) {
         }
         if let Some(reason) = pause {
             cap = None;
+            busy_since = None;
             set_status(&app, "paused", Some(reason), false);
             nap(Duration::from_millis(1000));
             continue;
@@ -737,9 +747,11 @@ fn run(app: AppHandle, generation: u64) {
                     last_hash = hash;
                     still_since = None;
                     set_status(&app, "capture", None, false);
-                    nap(active);
+                    let busy = busy_since.get_or_insert_with(Instant::now).elapsed();
+                    nap(if busy >= BUSY_AFTER { active.max(BUSY_INTERVAL) } else { active });
                 }
                 None => {
+                    busy_since = None;
                     let since = *still_since.get_or_insert_with(Instant::now);
                     let idle = since.elapsed();
                     let resting = idle >= Duration::from_secs(1);

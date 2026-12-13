@@ -12,6 +12,7 @@ pub mod http;
 pub mod launch;
 pub mod secrets;
 pub mod smoke;
+pub mod startup;
 pub mod store;
 
 #[derive(Deserialize)]

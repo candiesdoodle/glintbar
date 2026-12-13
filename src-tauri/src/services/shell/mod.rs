@@ -220,6 +220,13 @@ pub fn set_focusable(app: &AppHandle, label: &str, focusable: bool) -> SvcResult
         }
     }
     w.set_focusable(focusable)?;
+    #[cfg(windows)]
+    if focusable {
+        // After the style change above (queued on the main thread too).
+        let raw = w.hwnd()?.0 as isize;
+        window::on_main(move || focus::bring_to_front(raw));
+    }
+    #[cfg(not(windows))]
     if focusable {
         w.set_focus()?;
     }

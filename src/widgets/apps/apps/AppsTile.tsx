@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { registerHit } from "../../../dock/hitRegion";
 import { setOverlayHeight } from "../../../dock/overlay";
 import { createPortal } from "react-dom";
-import { call } from "../../../core/backend";
+import { call, useTopic } from "../../../core/backend";
+import { WINDOW_LABEL } from "../../../core/windowLabel";
 import type { TileProps } from "../../../core/widget";
 import { useBarMetrics } from "../../../dock/fit";
 import { useDock } from "../../../dock/layout";
@@ -119,6 +120,19 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
   useEffect(() => {
     if (popup && popup.key !== START_KEY && !popupApp) closePopup();
   }, [popup, popupApp]);
+
+  // Win+X (option): Rust takes the keys and names the dock on the pointer's screen. Only presses
+  // after this tile mounted count (a topic replays its last value to new listeners).
+  const winX = useTopic<{ label: string; at: number }>("apps", "winx", { enabled: !isSample && config.showStart && !!config.winX });
+  const mountedAt = useRef(Date.now());
+  const lastWinX = useRef(0);
+  useEffect(() => {
+    if (!winX || winX.label !== WINDOW_LABEL || winX.at <= mountedAt.current || winX.at === lastWinX.current) return;
+    lastWinX.current = winX.at;
+    // A second Win+X closes it, as in Windows.
+    if (usePopup.getState().open?.key === START_KEY) closePopup();
+    else show("menu", START_KEY);
+  }, [winX, show]);
 
   // ---- hover: names and previews ----------------------------------------------------------------
   const [hovered, setHovered] = useState<string | null>(null);

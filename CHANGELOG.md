@@ -5,6 +5,9 @@
 - Right-clicking the Start button opens GlintBar's own quick menu right above it, with the rows of
   Windows' Win+X menu in the system's language (Terminal, Task Manager, Settings, Shut down or sign
   out, ...). Windows' own menu opened by its hidden taskbar instead, away from the dock.
+- New option, Win+X opens this menu (Apps card): the keyboard shortcut opens the same menu above
+  the dock instead of Windows' own. Off by default; where an app runs as administrator, Windows'
+  menu still opens.
 
 ## 0.1.6
 

@@ -253,3 +253,165 @@ pub fn run(id: &str) -> SvcResult<()> {
     }
     Err(SvcError::bad_args("unknown quick menu item"))
 }
+
+// ---- taking over Win+X ---------------------------------------------------------------------------
+//
+// Windows keeps Win+X for itself (RegisterHotKey refuses it), so a low-level keyboard hook takes
+// the X away while a Windows key is down and tells the dock instead. The hook exists only while
+// the `apps/winx` topic is subscribed: the Apps tile subscribes when "Win+X opens this menu" is
+// on and the dock is shown. Its own thread with a message loop; the callback does no more than
+// compare a few numbers (Windows drops hooks that are slow to answer). Input to an elevated
+// window never reaches it, so there Windows' own menu still opens.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Manager};
+use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetCursorPos, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT,
+    LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+};
+
+static HOOK_APP: Mutex<Option<AppHandle>> = Mutex::new(None);
+static HOOK_WANTED: AtomicBool = AtomicBool::new(false);
+static HOOK_RUNNING: AtomicBool = AtomicBool::new(false);
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+/// The X of a Win+X we took is still down (its repeats and its release are taken too).
+static X_TAKEN: AtomicBool = AtomicBool::new(false);
+
+const VK_X: u32 = 0x58;
+/// An unassigned key: pressed while Windows is down, so releasing Windows doesn't open Start.
+const VK_MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WinXPressed {
+    /// The dock window on the screen with the pointer: that one opens the menu.
+    label: String,
+    /// Unix ms; a new value per press.
+    at: u64,
+}
+
+fn down(vk: VIRTUAL_KEY) -> bool {
+    (unsafe { GetAsyncKeyState(vk.0 as i32) } as u16 & 0x8000) != 0
+}
+
+fn mask_windows_key() {
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_MASK,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(false), key(true)];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/// Off the hook's thread: which dock is on the pointer's screen, then tell the UI.
+fn announce() {
+    let app = HOOK_APP.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let Some(app) = app else { return };
+    std::thread::spawn(move || {
+        let mut pt = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut pt) };
+        let mut label = "main".to_string();
+        for (name, window) in app.webview_windows() {
+            let Ok(Some(m)) = window.current_monitor() else { continue };
+            let (p, s) = (m.position(), m.size());
+            if pt.x >= p.x && pt.x < p.x + s.width as i32 && pt.y >= p.y && pt.y < p.y + s.height as i32 {
+                label = name;
+                break;
+            }
+        }
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        crate::events::emit(&app, "apps", "winx", &WinXPressed { label, at });
+    });
+}
+
+unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 && lparam.0 != 0 {
+        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        if info.vkCode == VK_X && info.flags.0 & LLKHF_INJECTED.0 == 0 {
+            let msg = wparam.0 as u32;
+            if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+                let win = down(VK_LWIN) || down(VK_RWIN);
+                let other = down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU);
+                if win && !other {
+                    if !X_TAKEN.swap(true, Ordering::SeqCst) {
+                        mask_windows_key();
+                        announce();
+                    }
+                    return LRESULT(1);
+                }
+            } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) && X_TAKEN.swap(false, Ordering::SeqCst) {
+                return LRESULT(1);
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// `apps/winx` subscribed: install the hook (once).
+pub fn start_hook(app: AppHandle, _generation: u64) {
+    *HOOK_APP.lock().unwrap_or_else(|p| p.into_inner()) = Some(app);
+    HOOK_WANTED.store(true, Ordering::SeqCst);
+    if HOOK_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        // Loops when the topic came back while this thread was on its way out.
+        while HOOK_WANTED.load(Ordering::SeqCst) {
+            let module = unsafe { GetModuleHandleW(None) }.ok().map(Into::into);
+            let hook = match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0) } {
+                Ok(h) => h,
+                Err(e) => {
+                    tracing::warn!("Win+X: no keyboard hook, Windows' own menu stays: {e}");
+                    // No retrying in a loop: the next subscription tries again.
+                    HOOK_WANTED.store(false, Ordering::SeqCst);
+                    break;
+                }
+            };
+            HOOK_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+            tracing::info!("Win+X: opens GlintBar's quick menu");
+            // Asked to stop before the thread id was known: don't wait for a WM_QUIT.
+            if HOOK_WANTED.load(Ordering::SeqCst) {
+                let mut msg = MSG::default();
+                while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {}
+            }
+            HOOK_THREAD.store(0, Ordering::SeqCst);
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+            X_TAKEN.store(false, Ordering::SeqCst);
+            tracing::info!("Win+X: back to Windows' menu");
+        }
+        HOOK_RUNNING.store(false, Ordering::SeqCst);
+        // Wanted again in the instant after the last check: keep this thread (start_hook saw it
+        // still running and left it to us).
+        if !(HOOK_WANTED.load(Ordering::SeqCst) && !HOOK_RUNNING.swap(true, Ordering::SeqCst)) {
+            break;
+        }
+    });
+}
+
+/// `apps/winx` no longer subscribed (option off, dock hidden) or the app is exiting.
+pub fn stop_hook() {
+    HOOK_WANTED.store(false, Ordering::SeqCst);
+    let thread = HOOK_THREAD.load(Ordering::SeqCst);
+    if thread != 0 {
+        let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+    }
+}

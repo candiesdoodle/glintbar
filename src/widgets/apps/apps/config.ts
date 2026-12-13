@@ -13,6 +13,8 @@ export interface AppsConfig extends WidgetConfig {
   showStart: boolean;
   /** Also show apps that are open but not pinned. */
   showRunning: boolean;
+  /** Win+X opens the Start button's quick menu instead of Windows' own (keyboard hook). */
+  winX?: boolean;
 }
 
 export const DEFAULT_APPS_CONFIG: AppsConfig = {

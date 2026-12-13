@@ -90,6 +90,11 @@ export function AppsCard({ config: own, setConfig, isSample }: CardProps<AppsCon
         <SettingRow label="Start button">
           <Toggle checked={config.showStart} onChange={(showStart) => setConfig({ showStart })} label="Start button" />
         </SettingRow>
+        {config.showStart && (
+          <SettingRow label="Win+X opens this menu" description="The Start button's right-click menu, above the dock, instead of Windows' own.">
+            <Toggle checked={!!config.winX} onChange={(winX) => setConfig({ winX })} label="Win+X opens this menu" />
+          </SettingRow>
+        )}
         <SettingRow label="Running apps without a pin">
           <Toggle checked={config.showRunning} onChange={(showRunning) => setConfig({ showRunning })} label="Running apps without a pin" />
         </SettingRow>

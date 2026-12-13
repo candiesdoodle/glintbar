@@ -187,6 +187,8 @@ mod win {
         });
         reg.add_blocking("apps", "quick_menu_items", |_app: AppHandle, _: NoArgs| winx::quick_menu());
         reg.add_blocking("apps", "quick_menu_run", |_app: AppHandle, a: QuickRunArgs| winx::run(&a.id));
+        reg.on_topic("apps", "winx", winx::start_hook, |_app: AppHandle| winx::stop_hook());
+        reg.on_cleanup(winx::stop_hook);
 
         // Icons and previews.
         reg.add_blocking("apps", "icon", |_app: AppHandle, a: IconArgs| icons::icon(&a.source, a.size.unwrap_or(64)));

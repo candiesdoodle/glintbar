@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Opening Start over a full-screen game or video brings the dock up with it, as Windows does with
+  its taskbar; it goes away again when the full-screen window is back in front.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

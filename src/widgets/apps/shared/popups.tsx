@@ -103,8 +103,17 @@ export function FloatingPanel({
   return createPortal(
     <Popover id={id} anchor={anchor} width={width} maxHeight={maxHeight} className={className} offset={lift}>
       {/* React events from a portal still reach the tile that rendered it: without this, a click
-          in a panel would also count as a click on the tile and open its card. */}
-      <div className="contents" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          in a panel would also count as a click on the tile and open its card, and Space or Enter
+          typed in a panel's field would too (the dock opens a tile's card on those keys). Esc
+          goes on: it closes the panel. */}
+      <div
+        className="contents"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
+      >
         {children}
       </div>
     </Popover>,

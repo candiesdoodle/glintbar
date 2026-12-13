@@ -18,6 +18,8 @@
   Where Everything (voidtools) is installed, GlintBar Start finds it on its own and searches all
   files and folders with it (its search syntax works too), with a row to continue in Everything;
   if only its service runs, its tray app is started in the background.
+- Typing a space or pressing Enter in a field of an Apps panel (Start's search, renaming a group)
+  no longer opens the Apps settings card.
 
 ## 0.1.6
 

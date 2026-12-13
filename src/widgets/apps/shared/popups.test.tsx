@@ -36,3 +36,30 @@ test("a click inside a floating panel does not reach the tile that rendered it",
   expect(tileDown).not.toHaveBeenCalled();
   act(() => root.unmount());
 });
+
+test("Space and Enter typed in a panel's field do not reach the tile (which opens its card on them)", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const tileKey = vi.fn();
+  const root = createRoot(host);
+  act(() => {
+    root.render(
+      <div onKeyDown={(e) => tileKey(e.key)}>
+        <FloatingPanel id="t" anchor={{ left: 100, width: 40 }} width={200}>
+          <input data-testid="field" />
+        </FloatingPanel>
+      </div>,
+    );
+  });
+  const field = document.querySelector<HTMLElement>('[data-testid="field"]')!;
+  act(() => {
+    for (const key of [" ", "Enter", "a"]) field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  expect(tileKey).not.toHaveBeenCalled();
+  act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(tileKey).toHaveBeenCalledWith("Escape");
+  act(() => root.unmount());
+});

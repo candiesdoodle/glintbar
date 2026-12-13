@@ -262,12 +262,13 @@ pub fn run(id: &str) -> SvcResult<()> {
 // Windows keeps Win+X and the Windows key for itself (RegisterHotKey refuses them), so a
 // low-level keyboard hook takes them and tells the dock instead:
 // - Win+X: the X is taken away while a Windows key is down.
-// - The Windows key alone (pressed and released with no other key in between): a masking key is
-//   sent as soon as it goes down, so to Windows every press looks like a shortcut and its Start
-//   never opens; Win+E and other shortcuts work as before (Windows is still held), and Ctrl+Esc
-//   still opens Windows' Start. Nothing is swallowed: holding a key back would depend on every
-//   low-level hook in the chain answering in time (Windows ignores the chain's verdict when one
-//   is slow, as the dock's own Esc hook on the UI thread can be right after it takes focus).
+// - The Windows key alone (pressed and released with no other key in between): its release is
+//   held back and sent again after a masking key, so Windows sees a shortcut, not a lone press,
+//   and its Start doesn't open. Win+E and other shortcuts work as before, and Ctrl+Esc still
+//   opens Windows' Start. (A mask sent on the press does nothing: it lands before the press.)
+//   Holding a key back needs every hook ahead of ours to answer in time (Windows ignores the
+//   chain's verdict when one is slow), which is why the dock's own Esc hook runs on its own
+//   thread, not the UI thread.
 // `keys_take` says which of the two the dock wants. The hook exists only while the `apps/winx`
 // topic is subscribed: the Apps tile subscribes while either option is on and the dock is shown. Its own thread with a message loop; the callback does no more than
 // compare a few numbers (Windows drops hooks that are slow to answer). Input to an elevated
@@ -346,6 +347,26 @@ fn mask_windows_key() {
     }
 }
 
+/// The masking key, then the release of the Windows key `win` (the real one is held back).
+fn release_after_mask(win: VIRTUAL_KEY) {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(VK_MASK, false), key(VK_MASK, true), key(win, true)];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 /// Off the hook's thread: which dock is on the pointer's screen, then tell the UI.
 fn announce(key: &'static str) {
     let app = HOOK_APP.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -383,17 +404,15 @@ unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) ->
                 // The first press (not its repeats) starts a possible "Windows key alone".
                 if !WIN_HELD.swap(true, Ordering::SeqCst) {
                     WIN_ALONE.store(true, Ordering::SeqCst);
-                    if TAKE_WIN.load(Ordering::SeqCst) {
-                        // Queued right behind this press, long before the release.
-                        mask_windows_key();
-                    }
                 }
             } else if is_win {
                 let alone = WIN_ALONE.swap(false, Ordering::SeqCst);
                 WIN_HELD.store(false, Ordering::SeqCst);
                 let other = down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU);
                 if alone && !other && TAKE_WIN.load(Ordering::SeqCst) {
+                    release_after_mask(VIRTUAL_KEY(info.vkCode as u16));
                     announce("win");
+                    return LRESULT(1);
                 }
             } else if key_down {
                 WIN_ALONE.store(false, Ordering::SeqCst);

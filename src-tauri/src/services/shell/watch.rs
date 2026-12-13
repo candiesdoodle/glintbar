@@ -5,7 +5,7 @@
 //! - while a card or menu is open: clicks outside the dock and Esc anywhere (low-level hooks,
 //!   installed only for as long as something is open).
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Mutex, Once};
 use std::time::Duration;
 
@@ -13,11 +13,11 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    CallNextHookEx, GetAncestor, GetMessageW, PostThreadMessageW, MSG, WM_QUIT, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindow, IsWindowVisible, IsZoomed, SetWindowsHookExW, UnhookWindowsHookEx, CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE,
     EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, GWL_STYLE, HHOOK, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, OBJID_WINDOW, WH_KEYBOARD_LL,
     WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN,
@@ -32,6 +32,11 @@ static CHECK_PENDING: AtomicBool = AtomicBool::new(false);
 static REHIDE_PENDING: AtomicBool = AtomicBool::new(false);
 static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
 static KEY_HOOK: AtomicIsize = AtomicIsize::new(0);
+/// The thread that owns the Esc hook (0 = none). Its own thread, never the UI thread: a low-level
+/// hook is answered only when its thread pumps messages, and Windows makes every keystroke wait
+/// for the whole chain. On a busy UI thread (right after the dock takes focus) the Apps slice's
+/// Windows-key hook further down the chain then ran too late, and Windows' Start opened.
+static KEY_THREAD: AtomicU32 = AtomicU32::new(0);
 /// The foreground window at the last check (the watchdog runs when it changes).
 static LAST_FRONT: AtomicIsize = AtomicIsize::new(0);
 /// Full-screen windows currently hiding a dock (their moves matter even when not in front).
@@ -372,11 +377,8 @@ pub fn set_popover_watch(on: bool) {
                 Err(e) => tracing::warn!("no mouse hook: clicks in other apps will not close popovers: {e}"),
             }
         }
-        if KEY_HOOK.load(Ordering::SeqCst) == 0 {
-            match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0) } {
-                Ok(h) => KEY_HOOK.store(h.0 as isize, Ordering::SeqCst),
-                Err(e) => tracing::warn!("no keyboard hook: Esc will not close an unfocused popover: {e}"),
-            }
+        if KEY_HOOK.load(Ordering::SeqCst) == 0 && KEY_THREAD.load(Ordering::SeqCst) == 0 {
+            start_key_thread();
         }
         if !had {
             tracing::info!(
@@ -391,9 +393,43 @@ pub fn set_popover_watch(on: bool) {
 }
 
 /// Removes both low-level hooks (true if one was installed). No logging: exit cleanup calls it.
+/// Installs the Esc hook on a thread of its own and waits (briefly) until it is in.
+fn start_key_thread() {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let module: Option<HINSTANCE> = unsafe { GetModuleHandleW(PCWSTR::null()) }.ok().map(HINSTANCE::from);
+        let hook = match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_proc), module, 0) } {
+            Ok(h) => h,
+            Err(e) => {
+                tracing::warn!("no keyboard hook: Esc will not close an unfocused popover: {e}");
+                let _ = tx.send(());
+                return;
+            }
+        };
+        KEY_HOOK.store(hook.0 as isize, Ordering::SeqCst);
+        KEY_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+        let _ = tx.send(());
+        let mut msg = MSG::default();
+        while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {}
+        unsafe {
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        KEY_THREAD.store(0, Ordering::SeqCst);
+    });
+    let _ = rx.recv_timeout(Duration::from_millis(300));
+}
+
 pub fn remove_hooks() -> bool {
     let mut removed = false;
-    for slot in [&MOUSE_HOOK, &KEY_HOOK] {
+    // The Esc hook's thread unhooks it as it ends.
+    if KEY_HOOK.swap(0, Ordering::SeqCst) != 0 {
+        removed = true;
+        let thread = KEY_THREAD.load(Ordering::SeqCst);
+        if thread != 0 {
+            let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        }
+    }
+    for slot in [&MOUSE_HOOK] {
         let raw = slot.swap(0, Ordering::SeqCst);
         if raw != 0 {
             removed = true;

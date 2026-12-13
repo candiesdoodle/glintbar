@@ -305,7 +305,9 @@ pub struct VisibilityInputs {
 }
 
 pub fn desired_visibility(i: &VisibilityInputs) -> Visibility {
-    if i.fullscreen && !i.dragging {
+    // Start opened over a full-screen game or video brings the dock up, as it does the Windows
+    // taskbar; it goes away again when the full-screen window is back in front.
+    if i.fullscreen && !i.dragging && !i.start_open {
         return Visibility::Suppressed;
     }
     let keep_up = !i.auto_hide
@@ -524,6 +526,8 @@ mod tests {
         assert_eq!(desired_visibility(&i), Visibility::Shown);
         i.fullscreen = true;
         assert_eq!(desired_visibility(&i), Visibility::Suppressed);
+        i.start_open = true;
+        assert_eq!(desired_visibility(&i), Visibility::Shown);
         let j = VisibilityInputs { auto_hide: true, show_on_desktop: true, desktop_in_front: true, ..Default::default() };
         assert_eq!(desired_visibility(&j), Visibility::Shown);
     }

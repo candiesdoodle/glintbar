@@ -223,8 +223,17 @@ pub fn set_focusable(app: &AppHandle, label: &str, focusable: bool) -> SvcResult
     #[cfg(windows)]
     if focusable {
         // After the style change above (queued on the main thread too).
+        // Then the keyboard into the page itself (the WebView2 control), so the focused text
+        // field gets the typing straight away.
         let raw = w.hwnd()?.0 as isize;
-        window::on_main(move || focus::bring_to_front(raw));
+        let page = w.clone();
+        window::on_main(move || {
+            focus::bring_to_front(raw);
+            let webview: &tauri::Webview<_> = page.as_ref();
+            if let Err(e) = webview.set_focus() {
+                tracing::warn!("could not move the keyboard into the dock's page: {e}");
+            }
+        });
     }
     #[cfg(not(windows))]
     if focusable {

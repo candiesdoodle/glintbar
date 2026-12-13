@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: with a full-screen game left running in the background, the dock stayed hidden after
+  switching to another app (such as a browser) on the same screen. It now comes back as soon as
+  another window is in front there, and hides again when you return to the game.
+- The dock hides under borderless full-screen games that keep the maximised window style
+  (Marathon): a maximised window that covers the space the dock reserves is full screen.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

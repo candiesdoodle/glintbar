@@ -19,6 +19,9 @@
   Where Everything (voidtools) is installed, GlintBar Start finds it on its own and searches all
   files and folders with it (its search syntax works too), with a row to continue in Everything;
   if only its service runs, its tray app is started in the background.
+- A text field in the dock (Start's search, a card's field) gets the keyboard without a synthetic
+  Alt key press, and the dock's keyboard hooks (Win+X, the Windows key, Esc for popovers) keep
+  working while the dock itself has the keyboard.
 - Typing a space or pressing Enter in a field of an Apps panel (Start's search, renaming a group)
   no longer opens the Apps settings card.
 

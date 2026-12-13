@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Live glass costs much less while a game or video plays behind the dock: when the area behind the
+  bar changes nonstop for 3 s, the glass steps down to about 6 fps (short changes, such as a window
+  dragged behind the bar, keep the full rate).
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

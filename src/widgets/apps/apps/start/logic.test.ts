@@ -31,6 +31,16 @@ describe("start search", () => {
     expect(t.flat.map((x) => x.name)).toContain("terminal-notes.txt");
   });
 
+  it("adds Everything's files below the rest, without repeating recent ones", () => {
+    const ev = [file("terminal-notes.txt"), { ...file("report.pdf"), target: "D:\\Docs\\report.pdf" }];
+    const r = search("term", [app("Terminal")], [file("terminal-notes.txt")], 6, ev);
+    expect(r.best?.name).toBe("Terminal");
+    expect(r.files.map((f) => f.name)).toEqual(["terminal-notes.txt"]);
+    // Everything matched report.pdf by its own rules (say, by content or path): kept anyway.
+    expect(r.everything.map((f) => f.name)).toEqual(["report.pdf"]);
+    expect(r.flat.at(-1)?.name).toBe("report.pdf");
+  });
+
   it("returns nothing for an empty query", () => {
     expect(search("  ", [app("Paint")], []).flat).toEqual([]);
   });

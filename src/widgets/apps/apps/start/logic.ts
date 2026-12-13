@@ -127,6 +127,8 @@ export interface SearchResults {
   apps: SearchResult[];
   settings: SearchResult[];
   files: SearchResult[];
+  /** Files and folders Everything found (when it is installed). */
+  everything: SearchResult[];
   /** In display order (best first), for arrow keys. */
   flat: SearchResult[];
 }
@@ -138,7 +140,11 @@ function folderOf(path: string): string {
 
 const byScore = (a: SearchResult, b: SearchResult) => b.score - a.score || a.name.localeCompare(b.name);
 
-export function search(q: string, installed: AppEntry[], files: RecentItem[], limit = 6): SearchResults {
+/**
+ * `everything`: what Everything matched (its own syntax, so "ext:pdf" or "*.mp4" match too): each
+ * is kept even where the name alone doesn't contain the words, and ranks below apps and Settings.
+ */
+export function search(q: string, installed: AppEntry[], files: RecentItem[], limit = 6, everything: RecentItem[] = []): SearchResults {
   const ws = words(q);
   const apps = installed
     .map((e) => ({ e, s: score(e.name, ws) }))
@@ -154,10 +160,14 @@ export function search(q: string, installed: AppEntry[], files: RecentItem[], li
     .filter((x) => x.s > 0)
     .map<SearchResult>(({ f, s }) => ({ key: `file:${f.target}`, kind: "file", name: f.name, sub: folderOf(f.target), icon: f.icon, target: f.target, file: f, score: s - 0.25 }))
     .sort(byScore);
-  const best = [apps[0], settings[0], found[0]].filter(Boolean).sort(byScore)[0] ?? null;
-  const rest = (list: SearchResult[]) => list.filter((r) => r !== best).slice(0, limit);
-  const out = { best, apps: rest(apps), settings: rest(settings), files: rest(found) };
-  return { ...out, flat: [...(best ? [best] : []), ...out.apps, ...out.settings, ...out.files] };
+  const recentPaths = new Set(found.map((f) => f.target.toLowerCase()));
+  const ev = everything
+    .filter((f) => !recentPaths.has(f.target.toLowerCase()))
+    .map<SearchResult>((f) => ({ key: `ev:${f.target}`, kind: "file", name: f.name, sub: folderOf(f.target), icon: f.icon, target: f.target, file: f, score: Math.max(score(f.name, ws), 0.5) - 0.5 }));
+  const best = [apps[0], settings[0], found[0], ev[0]].filter(Boolean).sort(byScore)[0] ?? null;
+  const rest = (list: SearchResult[], n = limit) => list.filter((r) => r !== best).slice(0, n);
+  const out = { best, apps: rest(apps), settings: rest(settings), files: rest(found), everything: rest(ev, 12) };
+  return { ...out, flat: [...(best ? [best] : []), ...out.apps, ...out.settings, ...out.files, ...out.everything] };
 }
 
 /** "#" for names starting with a digit or symbol, else the upper-case first letter. */

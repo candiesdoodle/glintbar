@@ -28,7 +28,7 @@ import { cx } from "../../../../ui";
 import { launchEntry, openTarget, reveal } from "../../shared/actions";
 import { AppIcon } from "../../shared/AppIcon";
 import { closePopup, FloatingPanel } from "../../shared/popups";
-import type { AppEntry, JumpList, Recent, RecentItem, StartAccount } from "../../types";
+import type { AppEntry, EverythingResults, JumpList, Recent, RecentItem, StartAccount } from "../../types";
 import { ALPHABET, byLetter, defaultPins, movePin, search, when, type SearchResult } from "./logic";
 
 const WIDTH = 660;
@@ -102,14 +102,48 @@ export function StartMenu(p: StartMenuProps) {
     input.current?.focus();
   }, []);
 
-  const results = useMemo(() => (q.trim() ? search(q, apps, files) : null), [q, apps, files]);
+  // Everything (when installed, found by Rust): asked a moment after typing stops; while it is
+  // just starting up (its database loading), asked again a few times.
+  const [ev, setEv] = useState<{ q: string; state: EverythingResults["state"]; items: RecentItem[] } | null>(null);
+  useEffect(() => {
+    const query = q.trim();
+    if (!query || ev?.state === "missing") return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = (tries: number) => {
+      call<EverythingResults>("apps", "everything_search", { query, limit: 30 })
+        .then((r) => {
+          if (!live) return;
+          const items = r.items.map<RecentItem>((it) => ({ name: it.name, target: it.path, kind: it.folder ? "folder" : "file", at: it.modified ?? 0, icon: it.path }));
+          setEv({ q: query, state: r.state, items });
+          if (r.state === "starting" && tries > 0) timer = setTimeout(() => ask(tries - 1), 800);
+        })
+        .catch(() => live && setEv({ q: query, state: "missing", items: [] }));
+    };
+    timer = setTimeout(() => ask(5), 120);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // ev.state only matters for "missing": no need to ask again on every answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+  const everything = useMemo(() => (ev && ev.q === q.trim() ? ev.items : []), [ev, q]);
+  const hasEverything = !!ev && ev.state !== "missing";
+
+  const results = useMemo(() => (q.trim() ? search(q, apps, files, 6, everything) : null), [q, apps, files, everything]);
   useEffect(() => setSel(0), [q]);
   const selected = results?.flat[Math.min(sel, Math.max(0, (results?.flat.length ?? 1) - 1))];
 
   const openResult = (r: SearchResult, admin = false) =>
     done(() => (r.app ? launchEntry(r.app, { admin: admin && !!exeOf(r.app) }) : openTarget(r.target)));
   const webSearch = () => done(() => openTarget(`https://www.bing.com/search?q=${encodeURIComponent(q.trim())}`));
-  const fileSearch = () => done(() => openTarget(`search-ms:query=${encodeURIComponent(q.trim())}`));
+  const fileSearch = () =>
+    done(() =>
+      hasEverything
+        ? void call("apps", "everything_open", { query: q.trim() }).catch(() => openTarget(`search-ms:query=${encodeURIComponent(q.trim())}`))
+        : openTarget(`search-ms:query=${encodeURIComponent(q.trim())}`),
+    );
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
@@ -203,6 +237,7 @@ export function StartMenu(p: StartMenuProps) {
                   ["Apps", results.apps],
                   ["Settings", results.settings],
                   ["Documents", results.files],
+                  ["Files", results.everything],
                 ] as const
               ).map(([title, list]) =>
                 list.length ? (
@@ -214,9 +249,13 @@ export function StartMenu(p: StartMenuProps) {
                   </div>
                 ) : null,
               )}
-              {results.flat.length === 0 && <div className="px-2.5 py-6 text-center text-[13px] text-dim">No apps, settings or recent files match.</div>}
+              {results.flat.length === 0 && (
+                <div className="px-2.5 py-6 text-center text-[13px] text-dim">
+                  {ev?.state === "starting" ? "Starting Everything…" : hasEverything ? "No apps, settings or files match." : "No apps, settings or recent files match."}
+                </div>
+              )}
               <Heading>More</Heading>
-              <Row icon={<FolderOpen size={15} />} label={`Search files for “${q.trim()}”`} onClick={fileSearch} />
+              <Row icon={<FolderOpen size={15} />} label={hasEverything ? `Search in Everything for “${q.trim()}”` : `Search files for “${q.trim()}”`} onClick={fileSearch} />
               <Row icon={<Globe size={15} />} label={`Search the web for “${q.trim()}”`} onClick={webSearch} />
             </div>
             {selected && (

@@ -5,7 +5,7 @@
 //!   taskbar_pins, installed {refresh}, windows, resolve {paths}, icon {source, size},
 //!   preview {hwnd, width}, focus/toggle/minimize/close {hwnd}, end_task {pid},
 //!   launch {target, args, admin}, reveal {path}, start_menu, quick_menu, quick_menu_items, quick_menu_run {id},
-//!   start_account, keys_take {x, win}, jump_list {aumid, exe},
+//!   start_account, keys_take {x, win}, everything_search {query, limit}, everything_open {query}, jump_list {aumid, exe},
 //!   list_folder {path, limit}, recent {limit}, recycle_info, recycle_empty, recycle_files {paths}, drives,
 //!   folder_sizes {root}, capture {mode, folder, save, clipboard, delayMs}, capture_region
 //! Topics: apps/windows (WinEvent driven), apps/recycle (every 4 s).
@@ -14,6 +14,8 @@ pub mod model;
 
 #[cfg(windows)]
 mod capture;
+#[cfg(windows)]
+mod everything;
 #[cfg(windows)]
 mod files;
 #[cfg(windows)]
@@ -52,10 +54,17 @@ mod win {
     use serde::Deserialize;
     use tauri::AppHandle;
 
-    use super::{capture, files, hook, icons, installed, jumplist, pins, startmenu, winx, wnd};
+    use super::{capture, everything, files, hook, icons, installed, jumplist, pins, startmenu, winx, wnd};
     use crate::error::{SvcError, SvcResult};
     use crate::registry::{run_blocking, NoArgs, Registrar};
     use crate::services::core::launch::{open, OpenArgs};
+
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct EverythingArgs {
+        query: String,
+        limit: Option<u32>,
+    }
 
     #[derive(Deserialize, Default)]
     #[serde(default)]
@@ -203,6 +212,10 @@ mod win {
             winx::keys_take(a.x, a.win);
             Ok(())
         });
+        reg.add_blocking("apps", "everything_search", |_app: AppHandle, a: EverythingArgs| {
+            Ok(everything::search(&a.query, a.limit.unwrap_or(20)))
+        });
+        reg.add_blocking("apps", "everything_open", |_app: AppHandle, a: EverythingArgs| everything::open_search(&a.query));
         reg.add_blocking("apps", "start_account", |_app: AppHandle, _: NoArgs| Ok(startmenu::account()));
         reg.on_topic("apps", "winx", winx::start_hook, |_app: AppHandle| winx::stop_hook());
         reg.on_cleanup(winx::stop_hook);

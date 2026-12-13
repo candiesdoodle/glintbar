@@ -124,6 +124,22 @@ export interface QuickMenu {
   power: QuickItem[];
 }
 
+/** A file or folder Everything found (apps.everything_search). */
+export interface EverythingItem {
+  name: string;
+  path: string;
+  folder: boolean;
+  size?: number | null;
+  /** Unix ms. */
+  modified?: number | null;
+}
+
+export interface EverythingResults {
+  /** "ready", "starting" (ask again shortly) or "missing" (not installed). */
+  state: "ready" | "starting" | "missing";
+  items: EverythingItem[];
+}
+
 /** GlintBar Start's footer (apps.start_account). */
 export interface StartAccount {
   name: string;

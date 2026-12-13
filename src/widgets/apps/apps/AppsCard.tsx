@@ -91,6 +91,11 @@ export function AppsCard({ config: own, setConfig, isSample }: CardProps<AppsCon
           <Toggle checked={config.showStart} onChange={(showStart) => setConfig({ showStart })} label="Start button" />
         </SettingRow>
         {config.showStart && (
+          <SettingRow label="GlintBar Start" description="The Start button opens GlintBar's own Start menu (search, pins, all apps, power) instead of Windows'.">
+            <Toggle checked={!!config.ownStart} onChange={(ownStart) => setConfig({ ownStart })} label="GlintBar Start" />
+          </SettingRow>
+        )}
+        {config.showStart && (
           <SettingRow label="Win+X opens this menu" description="The Start button's right-click menu, above the dock, instead of Windows' own.">
             <Toggle checked={!!config.winX} onChange={(winX) => setConfig({ winX })} label="Win+X opens this menu" />
           </SettingRow>

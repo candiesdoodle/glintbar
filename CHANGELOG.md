@@ -8,6 +8,12 @@
 - New option, Win+X opens this menu (Apps card): the keyboard shortcut opens the same menu above
   the dock instead of Windows' own. Off by default; where an app runs as administrator, Windows'
   menu still opens.
+- New option, GlintBar Start (Apps card): the Start button opens GlintBar's own Start menu above
+  the dock. Type to search apps, Settings pages and recent files (arrow keys, Enter, Ctrl+Shift+Enter
+  for administrator), with a pane of actions for the result: open, run as administrator, open file
+  location, pin to Start or the dock, uninstall, its recent files. Its own pins (drag to reorder),
+  recommended files, all apps as a list or grid with a jump-to-letter view, right-click menus with
+  jump lists, the account (change settings, lock, sign out), folder shortcuts and power. Off by default.
 
 ## 0.1.6
 

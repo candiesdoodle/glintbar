@@ -9,7 +9,7 @@ import { create } from "zustand";
 import { Popover } from "../../../dock/Popover";
 import { onDismiss, useDockUi, type Anchor } from "../../../dock/ui";
 
-export type PopupKind = "menu" | "preview" | "group" | "stack" | "suggest";
+export type PopupKind = "menu" | "preview" | "group" | "stack" | "suggest" | "start";
 
 export interface PopupState {
   kind: PopupKind;

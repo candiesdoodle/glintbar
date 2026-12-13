@@ -113,7 +113,7 @@ fn item_for(group: &str, file: &str, path: &Path, terminal: Option<&str>) -> Opt
     }
 }
 
-fn power_items() -> Vec<QuickItem> {
+pub fn power_items() -> Vec<QuickItem> {
     let mut out = vec![
         QuickItem { id: "power:signout".into(), name: "Sign out".into() },
         QuickItem { id: "power:sleep".into(), name: "Sleep".into() },
@@ -190,6 +190,9 @@ fn fast_startup() -> bool {
 fn power(action: &str) -> SvcResult<()> {
     match action {
         "signout" => shutdown_exe(&["/l"]),
+        // GlintBar Start's account menu.
+        "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }
+            .map_err(|e| SvcError::Internal(format!("could not lock the PC: {e}"))),
         "sleep" => {
             // bHibernate = false: sleep, even where hibernation is on.
             if unsafe { windows::Win32::System::Power::SetSuspendState(false, false, false) } {

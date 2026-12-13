@@ -4,7 +4,8 @@
 //! Methods (service "apps"):
 //!   taskbar_pins, installed {refresh}, windows, resolve {paths}, icon {source, size},
 //!   preview {hwnd, width}, focus/toggle/minimize/close {hwnd}, end_task {pid},
-//!   launch {target, args, admin}, reveal {path}, start_menu, quick_menu, jump_list {aumid, exe},
+//!   launch {target, args, admin}, reveal {path}, start_menu, quick_menu, quick_menu_items, quick_menu_run {id},
+//!   start_account, jump_list {aumid, exe},
 //!   list_folder {path, limit}, recent {limit}, recycle_info, recycle_empty, recycle_files {paths}, drives,
 //!   folder_sizes {root}, capture {mode, folder, save, clipboard, delayMs}, capture_region
 //! Topics: apps/windows (WinEvent driven), apps/recycle (every 4 s).
@@ -25,6 +26,8 @@ mod installed;
 mod jumplist;
 #[cfg(windows)]
 mod pins;
+#[cfg(windows)]
+mod startmenu;
 #[cfg(windows)]
 mod util;
 #[cfg(windows)]
@@ -49,7 +52,7 @@ mod win {
     use serde::Deserialize;
     use tauri::AppHandle;
 
-    use super::{capture, files, hook, icons, installed, jumplist, pins, winx, wnd};
+    use super::{capture, files, hook, icons, installed, jumplist, pins, startmenu, winx, wnd};
     use crate::error::{SvcError, SvcResult};
     use crate::registry::{run_blocking, NoArgs, Registrar};
     use crate::services::core::launch::{open, OpenArgs};
@@ -187,6 +190,7 @@ mod win {
         });
         reg.add_blocking("apps", "quick_menu_items", |_app: AppHandle, _: NoArgs| winx::quick_menu());
         reg.add_blocking("apps", "quick_menu_run", |_app: AppHandle, a: QuickRunArgs| winx::run(&a.id));
+        reg.add_blocking("apps", "start_account", |_app: AppHandle, _: NoArgs| Ok(startmenu::account()));
         reg.on_topic("apps", "winx", winx::start_hook, |_app: AppHandle| winx::stop_hook());
         reg.on_cleanup(winx::stop_hook);
 

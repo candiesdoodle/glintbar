@@ -259,6 +259,15 @@ mockService("apps", {
     ],
   }),
   quick_menu_run: ({ id }: { id: string }) => console.info("[mock] quick menu", id),
+  start_account: () => ({
+    name: "You",
+    picture: null,
+    power: [
+      { id: "power:sleep", name: "Sleep" },
+      { id: "power:shutdown", name: "Shut down" },
+      { id: "power:restart", name: "Restart" },
+    ],
+  }),
   jump_list: ({ aumid, exe }: { aumid?: string; exe?: string }) => jumpFor(aumid, exe),
   list_folder: ({ path }: { path: string }): FolderEntry[] =>
     path.toLowerCase().includes("downloads") ? DOWNLOADS : DOWNLOADS.slice(1, 6).map((e) => ({ ...e, path: e.path.replace(DL, path) })),

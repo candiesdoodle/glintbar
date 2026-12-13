@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { WidgetConfig } from "../../../core/widget";
 import { useAppearancePrefs, useDockPrefs, useGeneralPrefs } from "../../../settings/keys";
-import type { Pin } from "../types";
+import type { AppEntry, Pin } from "../types";
 
 export type IconSize = "small" | "medium" | "large";
 export type AppStyle = "cards" | "icons";
@@ -15,6 +15,12 @@ export interface AppsConfig extends WidgetConfig {
   showRunning: boolean;
   /** Win+X opens the Start button's quick menu instead of Windows' own (keyboard hook). */
   winX?: boolean;
+  /** The Start button opens GlintBar Start instead of Windows' Start menu. */
+  ownStart?: boolean;
+  /** GlintBar Start's pins; undefined until first seeded from Windows' usual ones. */
+  startPins?: AppEntry[];
+  /** How GlintBar Start lists all apps. */
+  startView?: "list" | "grid";
 }
 
 export const DEFAULT_APPS_CONFIG: AppsConfig = {

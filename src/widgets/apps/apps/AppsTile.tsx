@@ -27,6 +27,7 @@ import { useWindows } from "../shared/useWindows";
 import { isGroup, type AppEntry, type Pin, type PinGroup } from "../types";
 import { AppMenu } from "./AppMenu";
 import { QuickMenu } from "./QuickMenu";
+import { StartMenu } from "./start/StartMenu";
 import { AppVisual } from "./AppVisual";
 import { metrics, useAppsView, type AppsConfig } from "./config";
 import { GroupPanel } from "./GroupPanel";
@@ -92,6 +93,7 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
   const runningCount = apps.length - pinnedCount;
 
   const setPins = useCallback((next: Pin[]) => setConfig({ pins: next }), [setConfig]);
+  const setStartPins = useCallback((startPins: AppEntry[]) => setConfig({ startPins }), [setConfig]);
 
   // ---- layout ---------------------------------------------------------------------------------
   const rootRef = useRef<HTMLDivElement>(null);
@@ -130,7 +132,8 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
     if (!winX || winX.label !== WINDOW_LABEL || winX.at <= mountedAt.current || winX.at === lastWinX.current) return;
     lastWinX.current = winX.at;
     // A second Win+X closes it, as in Windows.
-    if (usePopup.getState().open?.key === START_KEY) closePopup();
+    const cur = usePopup.getState().open;
+    if (cur?.key === START_KEY && cur.kind === "menu") closePopup();
     else show("menu", START_KEY);
   }, [winX, show]);
 
@@ -559,6 +562,13 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
         onClick: (e) => {
           e.stopPropagation();
           setLabelFor(null);
+          if (config.ownStart) {
+            // GlintBar Start; a second click closes it.
+            const cur = usePopup.getState().open;
+            if (cur?.key === START_KEY && cur.kind === "start") closePopup();
+            else show("start", START_KEY);
+            return;
+          }
           closePopup();
           call("apps", "start_menu").catch(() => {});
         },
@@ -693,6 +703,19 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
       {labelText && labelEl && !popup && !drag?.started && hovered === labelFor && <HoverLabel anchor={anchorOf(labelEl)} text={labelText} />}
 
       {popup?.kind === "menu" && popup.key === START_KEY && <QuickMenu anchor={popup.anchor} keepOpenOn={keepOn} />}
+      {popup?.kind === "start" && popup.key === START_KEY && (
+        <StartMenu
+          anchor={popup.anchor}
+          keepOpenOn={keepOn}
+          pins={config.startPins}
+          setPins={setStartPins}
+          view={config.startView ?? "list"}
+          setView={(startView) => setConfig({ startView })}
+          onDock={(e) => hasPin(pins, e.id)}
+          pinToDock={(e) => !hasPin(pins, e.id) && setPins([...pins, e])}
+          unpinFromDock={(e) => setPins(removePin(pins, e.id))}
+        />
+      )}
       {popup?.kind === "menu" && popupApp && (
         <AppMenu
           app={popupApp}

@@ -123,3 +123,12 @@ export interface QuickMenu {
   /** "Shut down or sign out". */
   power: QuickItem[];
 }
+
+/** GlintBar Start's footer (apps.start_account). */
+export interface StartAccount {
+  name: string;
+  /** Icon source of the account picture ("thumb:<path>"). */
+  picture?: string | null;
+  /** Sleep, Hibernate, Shut down, Restart; ids for apps.quick_menu_run. */
+  power: QuickItem[];
+}

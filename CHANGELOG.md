@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: apps that give their windows an app id with no Start menu entry, such as Steam, showed
+  no proper icon on the dock; so did the League of Legends client. They now get the icon and name
+  of their program (steam.exe, LeagueClient.exe), and match a pinned shortcut to it.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

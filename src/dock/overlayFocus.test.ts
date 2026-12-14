@@ -62,3 +62,24 @@ test("focusing a text field asks again when another window took the keyboard mea
   await tick();
   expect(calls).toEqual([true, true]);
 });
+
+test("a blur the page recovers from at once is not a reason to close anything", async () => {
+  const { overlay } = await load();
+  vi.useFakeTimers();
+  const closed = vi.fn();
+  const off = overlay.onLastingBlur(closed);
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  window.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(300);
+  expect(closed).not.toHaveBeenCalled();
+  // Another app was clicked: the page stays unfocused.
+  focused.mockReturnValue(false);
+  window.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(300);
+  expect(closed).toHaveBeenCalledTimes(1);
+  off();
+  window.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(300);
+  expect(closed).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
+});

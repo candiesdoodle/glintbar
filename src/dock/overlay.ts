@@ -89,6 +89,27 @@ export function setKeyboardNav(on: boolean): void {
 }
 
 /**
+ * Calls `cb` when the page lost the focus for good: another app was clicked. The dock taking the
+ * keyboard for a text field (Rust brings the window forward, then moves the keyboard into the
+ * page) blurs the page for an instant; that is not a reason to close what holds the field.
+ * Returns the function that stops listening.
+ */
+export function onLastingBlur(cb: () => void): () => void {
+  let check: ReturnType<typeof setTimeout> | undefined;
+  const onBlur = () => {
+    clearTimeout(check);
+    check = setTimeout(() => {
+      if (!document.hasFocus()) cb();
+    }, 150);
+  };
+  window.addEventListener("blur", onBlur);
+  return () => {
+    clearTimeout(check);
+    window.removeEventListener("blur", onBlur);
+  };
+}
+
+/**
  * For a panel that opens with a text field focused (Start's search): asks for the keyboard
  * outright. The page gets no focus event for a field focused while another window is in front
  * (a full-screen game), so waiting for one would leave the keyboard, and the game's hold on the

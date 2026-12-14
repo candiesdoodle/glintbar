@@ -6,6 +6,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
+import { onLastingBlur } from "../../../dock/overlay";
 import { Popover } from "../../../dock/Popover";
 import { onDismiss, useDockUi, type Anchor } from "../../../dock/ui";
 
@@ -90,23 +91,14 @@ export function FloatingPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close.current();
     };
-    // Another app was clicked. Only when the page stays unfocused: moving the keyboard into the
-    // page (as the dock does when it takes focus for a text field) blurs it for an instant.
-    let blurCheck: ReturnType<typeof setTimeout> | undefined;
-    const onBlur = () => {
-      clearTimeout(blurCheck);
-      blurCheck = setTimeout(() => {
-        if (!document.hasFocus()) close.current();
-      }, 150);
-    };
+    // Another app was clicked.
+    const offBlur = onLastingBlur(() => close.current());
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onBlur);
     return () => {
-      clearTimeout(blurCheck);
+      offBlur();
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onBlur);
     };
   }, [id, keepOpenOn]);
   return createPortal(

@@ -29,6 +29,9 @@ const notInstalled = (tool: string, message: string) => ({
 mockService("system", {
   battery_info: () => ({ ...battery, at: Date.now() }),
   bluetooth_devices: () => [],
+  wifi_networks: () => {
+    throw "unsupported: No Wi-Fi adapter on this PC";
+  },
   brightness_list: () => [{ id: "ddc:\\\\.\\DISPLAY1#0", kind: "external", name: "Display 1", percent: null, primary: true }],
   brightness_set: () => {
     throw "unsupported: brightness can't be set on this display";

@@ -49,6 +49,7 @@ windows = { version = "0.62", features = [
     "Media_Control",
     "Networking_Connectivity",
     "Networking_NetworkOperators",
+    "Security_Authorization_AppCapabilityAccess",
     "Storage_Streams",
     "System_Power",
     "UI_Notifications",

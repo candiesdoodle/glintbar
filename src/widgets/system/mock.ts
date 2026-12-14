@@ -6,6 +6,7 @@ import type {
   AppUsage,
   BatteryState,
   BtDevice,
+  WifiNetwork,
   DisplayBrightness,
   LanguageState,
   MemorySample,
@@ -206,6 +207,19 @@ const btDevices: BtDevice[] = [
   { id: "bt:4", name: "Keychron K3", connected: false, battery: null, kind: "input" },
 ];
 
+const wifiNetworks: WifiNetwork[] = [
+  { ssid: "Home 5G", signal: 86, secured: true, security: "wpa2", known: true, connected: true, canJoin: true },
+  { ssid: "Home 2.4", signal: 71, secured: true, security: "wpa2", known: true, connected: false, canJoin: true },
+  { ssid: "Corner Cafe", signal: 58, secured: false, security: "open", known: false, connected: false, canJoin: true },
+  { ssid: "Neighbour-7C2A", signal: 44, secured: true, security: "wpa3", known: false, connected: false, canJoin: true },
+  { ssid: "Office-Staff", signal: 37, secured: true, security: "enterprise", known: false, connected: false, canJoin: false },
+  { ssid: "Printer-Setup", signal: 18, secured: false, security: "open", known: false, connected: false, canJoin: true },
+];
+const wifiJoin = (ssid: string | null) => {
+  for (const n of wifiNetworks) n.connected = n.ssid === ssid;
+  if (toggles.wifi) toggles.wifi = ssid ? { on: true, connected: true, online: true, ssid, signal: 4 } : { on: true, connected: false, online: false, ssid: null, signal: null };
+};
+
 const theme: ThemeState = { appsLight: false, systemLight: false };
 
 let oskOpen = false;
@@ -295,6 +309,28 @@ mockService("system", {
   },
   dnd_state: () => toggles.dnd,
   bluetooth_devices: () => btDevices,
+  wifi_networks: () => [...wifiNetworks].sort((a, b) => Number(b.connected) - Number(a.connected) || b.signal - a.signal),
+  wifi_join: ({ ssid, password }: { ssid: string; password?: string }) => {
+    const n = wifiNetworks.find((w) => w.ssid === ssid);
+    if (!n) throw "not_found: That network is no longer in range";
+    if (n.secured && !n.known && password !== "password") throw "denied: Could not join. Check the password and try again.";
+    n.known = true;
+    wifiJoin(ssid);
+    return null;
+  },
+  wifi_access: () => ({ allowed: true, status: "allowed" }),
+  wifi_forget: ({ ssid }: { ssid: string }) => {
+    const n = wifiNetworks.find((w) => w.ssid === ssid);
+    if (n) {
+      if (n.connected) wifiJoin(null);
+      n.known = false;
+    }
+    return null;
+  },
+  wifi_leave: () => {
+    wifiJoin(null);
+    return null;
+  },
   theme_get: () => ({ ...theme }),
   theme_set: ({ light, apps = true, system = true }: { light: boolean; apps?: boolean; system?: boolean }) => {
     if (apps) theme.appsLight = light;

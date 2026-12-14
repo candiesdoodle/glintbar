@@ -1,5 +1,5 @@
 //! System: CPU (the reference slice), memory, per-app usage, network, battery, temperature,
-//! brightness, quick toggles, Bluetooth, theme, keyboard layout, tray icons and shell actions.
+//! brightness, quick toggles, Bluetooth, Wi-Fi networks, theme, keyboard layout, tray icons and shell actions.
 //!
 //! Pattern to copy:
 //! - one-shot data -> `reg.add` / `reg.add_blocking` (here `system.cpu_info`)
@@ -57,6 +57,8 @@ mod tray;
 #[cfg(windows)]
 mod util;
 #[cfg(windows)]
+mod wifi;
+#[cfg(windows)]
 mod wmi;
 
 use std::time::Duration;
@@ -98,6 +100,11 @@ fn register_windows(reg: &mut Registrar) {
     reg.add_blocking("system", "bluetooth_devices", |_app: AppHandle, _: NoArgs| {
         com::COM.run(Duration::from_secs(20), bluetooth::devices)
     });
+    reg.add_blocking("system", "wifi_networks", |_app: AppHandle, a: wifi::ListArgs| wifi::networks(a));
+    reg.add_blocking("system", "wifi_join", |_app: AppHandle, a: wifi::JoinArgs| wifi::join(a));
+    reg.add_blocking("system", "wifi_access", |_app: AppHandle, a: wifi::AccessArgs| wifi::access(a));
+    reg.add_blocking("system", "wifi_forget", |_app: AppHandle, a: wifi::ForgetArgs| wifi::forget(a));
+    reg.add_blocking("system", "wifi_leave", |_app: AppHandle, _: NoArgs| wifi::leave());
     reg.add_blocking("system", "theme_get", |_app: AppHandle, _: NoArgs| theme::get());
     reg.add_blocking("system", "theme_set", |_app: AppHandle, a: theme::SetArgs| theme::set(a));
     reg.add_blocking("system", "language_state", |_app: AppHandle, _: NoArgs| language::state());

@@ -8,6 +8,7 @@ import { Button, CardFrame, ErrorState, ListRow, Section, Segmented, SettingRow,
 import type { BtDevice, DisplayMode } from "../shared/types";
 import { ALL_TOGGLES, DEFAULT_TOGGLES, tileToggles, viewOf, type ToggleId, type ToggleView } from "./toggles";
 import { useToggles } from "./useToggles";
+import { WifiSection } from "./WifiSection";
 
 type QTConfig = { toggles: ToggleId[] };
 
@@ -188,6 +189,7 @@ function QuickTogglesCard({ config, setConfig }: CardProps<QTConfig>) {
           </div>
         </Section>
       )}
+      <WifiSection on={!!state?.wifi?.on} onChanged={refresh} />
       <BluetoothSection on={!!state?.bluetooth} />
       <Section title="On the tile" className="mt-3 mb-0">
         {views

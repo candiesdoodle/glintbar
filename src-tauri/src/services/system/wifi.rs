@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use windows::core::{GUID, HSTRING, PCWSTR};
 use windows::Security::Authorization::AppCapabilityAccess::{AppCapability, AppCapabilityAccessStatus};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SUCCESS, HANDLE};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_NOT_FOUND, ERROR_SUCCESS, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
     dot11_BSS_type_any, wlan_connection_mode_profile, wlan_interface_state_connected, wlan_interface_state_disconnected,
     wlan_intf_opcode_current_connection, WlanCloseHandle, WlanConnect, WlanDeleteProfile, WlanDisconnect, WlanEnumInterfaces,
@@ -401,6 +401,32 @@ pub fn access(args: AccessArgs) -> SvcResult<WifiAccess> {
         Err(_) => return Err(SvcError::Timeout("Windows did not answer about Wi-Fi access".into())),
     };
     Ok(WifiAccess { allowed: status == AppCapabilityAccessStatus::Allowed, status: access_name(status).to_string() })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForgetArgs {
+    pub ssid: String,
+}
+
+/// Removes Windows' profile for `ssid` (its saved password); a network in use is left first.
+pub fn forget(args: ForgetArgs) -> SvcResult<()> {
+    let client = open()?;
+    let guid = adapter(&client)?;
+    // The profile usually carries the network's name, but not always ("Home 2").
+    let profile = seen(&client, &guid)
+        .ok()
+        .and_then(|list| list.into_iter().find(|s| s.known && !s.profile.is_empty() && s.ssid == args.ssid.as_bytes()).map(|s| s.profile))
+        .unwrap_or_else(|| args.ssid.clone());
+    let name = HSTRING::from(profile.as_str());
+    let code = unsafe { WlanDeleteProfile(client.0, &guid, &name, None) };
+    if code == ERROR_NOT_FOUND.0 {
+        return Err(SvcError::NotFound("Windows has no saved profile for that network".into()));
+    }
+    if code != ERROR_SUCCESS.0 {
+        return Err(fail(code, "forgetting the network"));
+    }
+    Ok(())
 }
 
 pub fn leave() -> SvcResult<()> {

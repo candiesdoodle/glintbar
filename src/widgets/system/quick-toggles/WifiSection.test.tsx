@@ -12,12 +12,12 @@ afterEach(() => {
 
 test("what pressing a network does", () => {
   expect(rowAction(net({ connected: true, known: true }))).toBe("leave");
-  expect(rowAction(net({ known: true }))).toBe("join");
+  expect(rowAction(net({ known: true }))).toBe("saved");
   expect(rowAction(net({}))).toBe("password");
   expect(rowAction(net({ secured: false, security: "open" }))).toBe("join");
   expect(rowAction(net({ security: "enterprise", canJoin: false }))).toBe("windows");
   // A saved enterprise network joins with its profile.
-  expect(rowAction(net({ security: "enterprise", canJoin: true, known: true }))).toBe("join");
+  expect(rowAction(net({ security: "enterprise", canJoin: true, known: true }))).toBe("saved");
   expect(networkNote(net({ connected: true }))).toBe("Connected");
   expect(networkNote(net({ known: true }))).toBe("Saved");
   expect(networkNote(net({ secured: false }))).toBe("Open");

@@ -319,6 +319,14 @@ mockService("system", {
     return null;
   },
   wifi_access: () => ({ allowed: true, status: "allowed" }),
+  wifi_forget: ({ ssid }: { ssid: string }) => {
+    const n = wifiNetworks.find((w) => w.ssid === ssid);
+    if (n) {
+      if (n.connected) wifiJoin(null);
+      n.known = false;
+    }
+    return null;
+  },
   wifi_leave: () => {
     wifiJoin(null);
     return null;

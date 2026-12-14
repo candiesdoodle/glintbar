@@ -23,9 +23,10 @@ export function networkNote(n: WifiNetwork): string {
 }
 
 /** What pressing a network's row does. */
-export function rowAction(n: WifiNetwork): "leave" | "join" | "password" | "windows" {
+export function rowAction(n: WifiNetwork): "leave" | "saved" | "join" | "password" | "windows" {
   if (n.connected) return "leave";
-  if (n.known) return "join";
+  // A saved network opens its row: Connect, or Forget (as in Windows' own list).
+  if (n.known) return "saved";
   if (!n.canJoin) return "windows";
   return n.secured ? "password" : "join";
 }
@@ -42,6 +43,7 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
   const [open, setOpen] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [busyNote, setBusyNote] = useState("Connecting…");
   const [note, setNote] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [looking, setLooking] = useState(false);
@@ -97,7 +99,8 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
 
   if (!on) return null;
 
-  const act = async (ssid: string, run: () => Promise<unknown>) => {
+  const act = async (ssid: string, run: () => Promise<unknown>, doing = "Working…") => {
+    setBusyNote(doing);
     setBusy(ssid);
     setNote(null);
     try {
@@ -112,7 +115,7 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
       onChanged();
     }
   };
-  const join = (n: WifiNetwork, pw?: string) => void act(n.ssid, () => call("system", "wifi_join", { ssid: n.ssid, password: pw }));
+  const join = (n: WifiNetwork, pw?: string) => void act(n.ssid, () => call("system", "wifi_join", { ssid: n.ssid, password: pw }), "Connecting…");
   const press = (n: WifiNetwork) => {
     setNote(null);
     setPassword("");
@@ -152,7 +155,7 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
               <ListRow
                 icon={signalIcon(n.signal)}
                 title={n.ssid}
-                subtitle={joining ? (action === "leave" ? "Disconnecting…" : "Connecting…") : networkNote(n)}
+                subtitle={joining ? busyNote : networkNote(n)}
                 onClick={busy ? undefined : () => press(n)}
                 className={cx(n.connected && "[&>svg]:text-accent", joining && "animate-pulse")}
                 right={n.secured ? <Lock size={12} aria-label="Secured" /> : ""}
@@ -177,9 +180,24 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
                       </Button>
                     </>
                   )}
+                  {action === "saved" && (
+                    <Button size="sm" variant="primary" onClick={() => join(n)}>
+                      Connect
+                    </Button>
+                  )}
                   {action === "leave" && (
-                    <Button size="sm" onClick={() => void act(n.ssid, () => call("system", "wifi_leave"))}>
+                    <Button size="sm" onClick={() => void act(n.ssid, () => call("system", "wifi_leave"), "Disconnecting…")}>
                       Disconnect
+                    </Button>
+                  )}
+                  {n.known && (action === "saved" || action === "leave") && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      title="Remove the saved password; joining again asks for it"
+                      onClick={() => void act(n.ssid, () => call("system", "wifi_forget", { ssid: n.ssid }), "Forgetting…")}
+                    >
+                      Forget
                     </Button>
                   )}
                   {action === "windows" && (

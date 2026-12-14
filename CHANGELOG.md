@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Cards open with their content in place. A card that reads what its tile (or the same card a
+  moment ago) just read starts from that answer instead of from placeholders, and refreshes at
+  once; answers older than half a minute are not reused.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

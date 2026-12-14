@@ -79,20 +79,17 @@ test("without access to location: says so, offers to allow it and to try again",
   await act(async () => {
     root.render(<WifiSection on onChanged={() => {}} />);
   });
-  for (let i = 0; i < 40 && !host.textContent?.includes("Turn on Location services"); i++) {
+  for (let i = 0; i < 40 && !host.textContent?.includes("Windows' own list still works"); i++) {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 100));
     });
   }
   expect(host.textContent).toContain("only to apps that may use location");
-  expect(host.textContent).toContain("Turn on Location services");
+  expect(host.textContent).toContain("Windows' own list still works");
+  // Switched off for the PC: asking would get nowhere, so Windows' own list leads.
   const labels = Array.from(host.querySelectorAll("button")).map((b) => b.textContent);
-  expect(labels).toEqual(expect.arrayContaining(["Allow access", "Try again", "Location settings"]));
-  const allow = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Allow access")!;
-  await act(async () => {
-    allow.click();
-    await new Promise((r) => setTimeout(r, 500));
-  });
-  expect(asked).toBe(1);
+  expect(labels).toEqual(expect.arrayContaining(["Windows Wi-Fi list", "Try again", "Location settings"]));
+  expect(labels).not.toContain("Allow access");
+  expect(asked).toBe(0);
   act(() => root.unmount());
 });

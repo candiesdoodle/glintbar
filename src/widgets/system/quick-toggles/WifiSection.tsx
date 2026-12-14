@@ -206,20 +206,33 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
           <div className="flex flex-col items-start gap-2 px-2 py-1.5 text-[12px] text-dim">
             <span>
               Windows shows Wi-Fi networks only to apps that may use location.{" "}
-              {access === "off" || access === "denied"
-                ? "Turn on Location services, and Let desktop apps access your location, in Settings."
-                : "Allow it here; the list appears as soon as Windows agrees."}
+              {access === "off"
+                ? "Location is off for this PC, or switched off by a policy. Windows' own list still works."
+                : access === "denied"
+                  ? "Turn on Location services, and Let desktop apps access your location, in Settings."
+                  : "Allow it here; the list appears as soon as Windows agrees."}
             </span>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" disabled={asking} onClick={() => void allow()}>
-                {asking ? "Waiting for Windows…" : "Allow access"}
-              </Button>
+              {access === "off" ? (
+                <Button size="sm" variant="primary" onClick={openWindowsList}>
+                  Windows Wi-Fi list
+                </Button>
+              ) : (
+                <Button size="sm" variant="primary" disabled={asking} onClick={() => void allow()}>
+                  {asking ? "Waiting for Windows…" : "Allow access"}
+                </Button>
+              )}
               <Button size="sm" onClick={scan}>
                 Try again
               </Button>
               <Button size="sm" variant="ghost" onClick={openLocation}>
                 Location settings
               </Button>
+              {access !== "off" && (
+                <Button size="sm" variant="ghost" onClick={openWindowsList}>
+                  Windows Wi-Fi list
+                </Button>
+              )}
             </div>
           </div>
         )}

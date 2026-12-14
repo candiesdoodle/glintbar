@@ -1,17 +1,21 @@
 //! Paired Bluetooth devices, whether each is connected, and its battery where Windows knows it
-//! (the level Settings shows, DEVPKEY_Bluetooth_Battery). Call from the COM worker; slow-ish
-//! (a few hundred ms with several devices), so the UI asks only while the card is open.
+//! (the level Settings shows, DEVPKEY_Bluetooth_Battery). Call from the COM worker; the UI asks
+//! only while the card is open.
+//!
+//! The queries are Windows' own selectors for paired devices. They carry
+//! `System.Devices.Aep.Bluetooth.IssueInquiry:=False`; without it the query starts a Bluetooth
+//! inquiry and takes 30 seconds, during which everything else on the COM worker waits (the
+//! toggle states, so the Quick Toggles card stayed on its placeholders).
 
 use serde::Serialize;
 use windows::core::{Interface, GUID, HSTRING};
+use windows::Devices::Bluetooth::{BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
 use windows::Foundation::IReference;
 use windows_collections::IIterable;
 
 use crate::error::SvcResult;
 
-const CLASSIC: &str = "{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}";
-const LOW_ENERGY: &str = "{bb7bb05e-5972-42b5-94fc-76eaa7084d49}";
 const IS_CONNECTED: &str = "System.Devices.Aep.IsConnected";
 const CONTAINER: &str = "System.Devices.Aep.ContainerId";
 const MAJOR_CLASS: &str = "System.Devices.Aep.Bluetooth.Cod.Major";
@@ -82,22 +86,29 @@ fn kind_of(major: Option<u32>) -> &'static str {
 }
 
 pub fn devices() -> SvcResult<Vec<BtDevice>> {
-    let aqs = HSTRING::from(format!(
-        "(System.Devices.Aep.ProtocolId:=\"{CLASSIC}\" OR System.Devices.Aep.ProtocolId:=\"{LOW_ENERGY}\") AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True"
-    ));
-    let found = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
-        &aqs,
-        &props(&[IS_CONNECTED, CONTAINER, MAJOR_CLASS]),
-        DeviceInformationKind::AssociationEndpoint,
-    )?
-    .join()?;
+    // Classic and Low Energy, one query each.
+    let selectors = [BluetoothDevice::GetDeviceSelectorFromPairingState(true)?, BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)?];
+    let mut all: Vec<DeviceInformation> = Vec::new();
+    for selector in selectors.iter() {
+        let found = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+            selector,
+            &props(&[IS_CONNECTED, CONTAINER, MAJOR_CLASS]),
+            DeviceInformationKind::AssociationEndpoint,
+        )?
+        .join()?;
+        for i in 0..found.Size()? {
+            if let Ok(d) = found.GetAt(i) {
+                all.push(d);
+            }
+        }
+    }
     // A dual-mode device shows up once per protocol: merge them by container.
     let mut merged: Vec<(Option<GUID>, BtDevice)> = Vec::new();
-    for i in 0..found.Size()? {
-        let info = match found.GetAt(i) {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
+    for info in all {
+        // The selectors also let through a device Windows merely remembers.
+        if !info.Pairing().and_then(|p| p.IsPaired()).unwrap_or(true) {
+            continue;
+        }
         let name = info.Name().map(|n| n.to_string()).unwrap_or_default();
         if name.trim().is_empty() {
             continue;

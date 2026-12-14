@@ -118,6 +118,19 @@ export interface ToggleResult {
   openedSettings: boolean;
 }
 
+export interface WifiNetwork {
+  ssid: string;
+  /** 0-100. */
+  signal: number;
+  secured: boolean;
+  security: "open" | "owe" | "wpa" | "wpa2" | "wpa3" | "enterprise" | "other";
+  /** Windows has a profile for it: joining needs no password. */
+  known: boolean;
+  connected: boolean;
+  /** False where joining takes more than a password (enterprise sign-in). */
+  canJoin: boolean;
+}
+
 export interface BtDevice {
   id: string;
   name: string;

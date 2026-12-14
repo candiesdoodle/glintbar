@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Quick Toggles: the card lists the Wi-Fi networks in range while Wi-Fi is on, as it does the
+  Bluetooth devices. Press a saved or open network to join it, a new secured one to type its
+  password (the Windows profile is written for you and removed again if the password is wrong),
+  the connected one to disconnect. Networks that sign in with an account open in Windows' own
+  list. Where Windows withholds the list because location is off, the card says so and links to
+  the Location page.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

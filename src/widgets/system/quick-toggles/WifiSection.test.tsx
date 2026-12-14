@@ -58,3 +58,41 @@ test("renders nothing while Wi-Fi is off", () => {
   expect(host.textContent).toBe("");
   act(() => root.unmount());
 });
+
+test("without access to location: says so, offers to allow it and to try again", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  await import("../mock");
+  const { mockService } = await import("../../../core/mock");
+  let asked = 0;
+  mockService("system", {
+    wifi_networks: () => {
+      throw "denied: Windows shows Wi-Fi networks only while location is on";
+    },
+    wifi_access: ({ ask }: { ask?: boolean }) => {
+      if (ask) asked += 1;
+      return { allowed: false, status: "off" };
+    },
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(<WifiSection on onChanged={() => {}} />);
+  });
+  for (let i = 0; i < 40 && !host.textContent?.includes("Turn on Location services"); i++) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+  }
+  expect(host.textContent).toContain("only to apps that may use location");
+  expect(host.textContent).toContain("Turn on Location services");
+  const labels = Array.from(host.querySelectorAll("button")).map((b) => b.textContent);
+  expect(labels).toEqual(expect.arrayContaining(["Allow access", "Try again", "Location settings"]));
+  const allow = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Allow access")!;
+  await act(async () => {
+    allow.click();
+    await new Promise((r) => setTimeout(r, 500));
+  });
+  expect(asked).toBe(1);
+  act(() => root.unmount());
+});

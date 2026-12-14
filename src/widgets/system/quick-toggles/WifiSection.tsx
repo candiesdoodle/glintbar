@@ -1,9 +1,10 @@
 import { Lock, RefreshCw, Wifi, WifiHigh, WifiLow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BackendError, call, useService } from "../../../core/backend";
+import { useInterval } from "../../../core/useVisible";
 import { describeError } from "../../../core/http";
 import { Button, ListRow, Section, Skeleton, TextInput, cx } from "../../../ui";
-import type { WifiNetwork } from "../shared/types";
+import type { WifiAccess, WifiNetwork } from "../shared/types";
 
 /** Rows shown before "Show all". */
 const FIRST = 5;
@@ -29,6 +30,7 @@ export function rowAction(n: WifiNetwork): "leave" | "join" | "password" | "wind
   return n.secured ? "password" : "join";
 }
 
+const openLocation = () => call("shell", "open", { target: "ms-settings:privacy-location" }).catch(() => {});
 const openWindowsList = () => call("shell", "open", { target: "ms-availablenetworks:" }).catch(() => {});
 
 /**
@@ -63,6 +65,36 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on]);
 
+  // Windows withholds the list while this app may not use location. Keep asking quietly: the
+  // list appears by itself once that changes (in Settings, or through Windows' prompt below).
+  const denied = on && list.error instanceof BackendError && list.error.code === "denied" && !list.data;
+  const [asking, setAsking] = useState(false);
+  const [access, setAccess] = useState<WifiAccess["status"] | null>(null);
+  useInterval(refresh, denied && !asking ? 4000 : null);
+  useEffect(() => {
+    if (!denied) return;
+    call<WifiAccess>("system", "wifi_access", { ask: false })
+      .then((a) => setAccess(a.status))
+      .catch(() => setAccess(null));
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [denied, refresh]);
+  /** Windows' own prompt; where it has none to show, its Location page. */
+  const allow = async () => {
+    setAsking(true);
+    try {
+      const a = await call<WifiAccess>("system", "wifi_access", { ask: true });
+      setAccess(a.status);
+      if (!a.allowed) openLocation();
+    } catch {
+      openLocation();
+    } finally {
+      setAsking(false);
+      scan();
+    }
+  };
+
   if (!on) return null;
 
   const act = async (ssid: string, run: () => Promise<unknown>) => {
@@ -93,7 +125,6 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
 
   const networks = list.data ?? [];
   const shown = all ? networks : networks.slice(0, FIRST);
-  const denied = list.error instanceof BackendError && list.error.code === "denied";
   return (
     <Section
       title={
@@ -171,16 +202,35 @@ export function WifiSection({ on, onChanged }: { on: boolean; onChanged: () => v
         )}
         {list.data && networks.length === 0 && <div className="px-2 py-1.5 text-[12px] text-dim">No networks in range.</div>}
         {note && <div className="px-2 py-1.5 text-[12px] text-warn">{note}</div>}
-        {list.error && !list.data && (
+        {denied && (
           <div className="flex flex-col items-start gap-2 px-2 py-1.5 text-[12px] text-dim">
-            {denied ? "Windows lists Wi-Fi networks only while location is on, for desktop apps too." : `The network list failed: ${describeError(list.error)}`}
+            <span>
+              Windows shows Wi-Fi networks only to apps that may use location.{" "}
+              {access === "off" || access === "denied"
+                ? "Turn on Location services, and Let desktop apps access your location, in Settings."
+                : "Allow it here; the list appears as soon as Windows agrees."}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" disabled={asking} onClick={() => void allow()}>
+                {asking ? "Waiting for Windows…" : "Allow access"}
+              </Button>
+              <Button size="sm" onClick={scan}>
+                Try again
+              </Button>
+              <Button size="sm" variant="ghost" onClick={openLocation}>
+                Location settings
+              </Button>
+            </div>
+          </div>
+        )}
+        {list.error && !list.data && !denied && (
+          <div className="flex flex-col items-start gap-2 px-2 py-1.5 text-[12px] text-dim">
+            The network list failed: {describeError(list.error)}
             <div className="flex gap-2">
-              {denied && (
-                <Button size="sm" onClick={() => call("shell", "open", { target: "ms-settings:privacy-location" }).catch(() => {})}>
-                  Location settings
-                </Button>
-              )}
-              <Button size="sm" variant={denied ? "ghost" : "secondary"} onClick={openWindowsList}>
+              <Button size="sm" onClick={scan}>
+                Try again
+              </Button>
+              <Button size="sm" variant="ghost" onClick={openWindowsList}>
                 Windows Wi-Fi list
               </Button>
             </div>

@@ -131,6 +131,12 @@ export interface WifiNetwork {
   canJoin: boolean;
 }
 
+export interface WifiAccess {
+  allowed: boolean;
+  /** "ask": Windows would ask the user; "denied": the user said no; "off": location is off for the PC. */
+  status: "allowed" | "ask" | "denied" | "off";
+}
+
 export interface BtDevice {
   id: string;
   name: string;

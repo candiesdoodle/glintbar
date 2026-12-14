@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use windows::core::{GUID, HSTRING, PCWSTR};
+use windows::Security::Authorization::AppCapabilityAccess::{AppCapability, AppCapabilityAccessStatus};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SUCCESS, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
     dot11_BSS_type_any, wlan_connection_mode_profile, wlan_interface_state_connected, wlan_interface_state_disconnected,
@@ -343,6 +345,62 @@ pub fn join(args: JoinArgs) -> SvcResult<()> {
     } else {
         Err(SvcError::Timeout("Could not join that network".into()))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessArgs {
+    /// Show Windows' own consent prompt when the answer is not known yet.
+    #[serde(default)]
+    pub ask: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiAccess {
+    pub allowed: bool,
+    /// "allowed", "ask" (Windows would ask the user), "denied" (the user said no) or "off"
+    /// (location is off for the whole PC, or by policy).
+    pub status: String,
+}
+
+fn access_name(s: AppCapabilityAccessStatus) -> &'static str {
+    if s == AppCapabilityAccessStatus::Allowed {
+        "allowed"
+    } else if s == AppCapabilityAccessStatus::UserPromptRequired {
+        "ask"
+    } else if s == AppCapabilityAccessStatus::DeniedByUser {
+        "denied"
+    } else {
+        "off"
+    }
+}
+
+/// Whether Windows lets this app see Wi-Fi networks (the "wifiControl" capability, which follows
+/// the location settings), asking the user through Windows' own prompt when `ask` is set. The
+/// prompt waits for the user, so this runs on a thread of its own, not the shared COM worker.
+pub fn access(args: AccessArgs) -> SvcResult<WifiAccess> {
+    let (tx, rx) = std::sync::mpsc::channel::<SvcResult<AppCapabilityAccessStatus>>();
+    std::thread::spawn(move || {
+        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let run = || -> SvcResult<AppCapabilityAccessStatus> {
+            let capability = AppCapability::Create(&HSTRING::from("wifiControl"))?;
+            let status = capability.CheckAccess()?;
+            if args.ask && status == AppCapabilityAccessStatus::UserPromptRequired {
+                return Ok(capability.RequestAccessAsync()?.join()?);
+            }
+            Ok(status)
+        };
+        let _ = tx.send(run());
+        if initialized {
+            unsafe { CoUninitialize() };
+        }
+    });
+    let status = match rx.recv_timeout(Duration::from_secs(120)) {
+        Ok(r) => r?,
+        Err(_) => return Err(SvcError::Timeout("Windows did not answer about Wi-Fi access".into())),
+    };
+    Ok(WifiAccess { allowed: status == AppCapabilityAccessStatus::Allowed, status: access_name(status).to_string() })
 }
 
 pub fn leave() -> SvcResult<()> {

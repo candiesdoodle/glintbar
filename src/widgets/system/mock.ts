@@ -318,6 +318,7 @@ mockService("system", {
     wifiJoin(ssid);
     return null;
   },
+  wifi_access: () => ({ allowed: true, status: "allowed" }),
   wifi_leave: () => {
     wifiJoin(null);
     return null;

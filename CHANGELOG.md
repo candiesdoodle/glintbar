@@ -6,8 +6,9 @@
   Bluetooth devices. Press a saved or open network to join it, a new secured one to type its
   password (the Windows profile is written for you and removed again if the password is wrong),
   the connected one to disconnect. Networks that sign in with an account open in Windows' own
-  list. Where Windows withholds the list because location is off, the card says so and links to
-  the Location page.
+  list. Where Windows withholds the list because the app may not use location, the card says so,
+  asks Windows for access (its own prompt), offers to try again and links to the Location page;
+  the list appears by itself once access is given.
 
 ## 0.1.6
 

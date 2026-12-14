@@ -102,6 +102,7 @@ fn register_windows(reg: &mut Registrar) {
     });
     reg.add_blocking("system", "wifi_networks", |_app: AppHandle, a: wifi::ListArgs| wifi::networks(a));
     reg.add_blocking("system", "wifi_join", |_app: AppHandle, a: wifi::JoinArgs| wifi::join(a));
+    reg.add_blocking("system", "wifi_access", |_app: AppHandle, a: wifi::AccessArgs| wifi::access(a));
     reg.add_blocking("system", "wifi_leave", |_app: AppHandle, _: NoArgs| wifi::leave());
     reg.add_blocking("system", "theme_get", |_app: AppHandle, _: NoArgs| theme::get());
     reg.add_blocking("system", "theme_set", |_app: AppHandle, a: theme::SetArgs| theme::set(a));

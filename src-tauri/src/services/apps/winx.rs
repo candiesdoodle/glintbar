@@ -296,20 +296,9 @@ static HOOK_APP: Mutex<Option<AppHandle>> = Mutex::new(None);
 static HOOK_WANTED: AtomicBool = AtomicBool::new(false);
 static HOOK_RUNNING: AtomicBool = AtomicBool::new(false);
 static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
-/// The X of a Win+X we took is still down (its repeats and its release are taken too).
-static X_TAKEN: AtomicBool = AtomicBool::new(false);
 /// What the dock wants taken (`keys_take`).
 static TAKE_X: AtomicBool = AtomicBool::new(true);
 static TAKE_WIN: AtomicBool = AtomicBool::new(false);
-/// A Windows key is down, and no other key was pressed since.
-static WIN_HELD: AtomicBool = AtomicBool::new(false);
-static WIN_ALONE: AtomicBool = AtomicBool::new(false);
-/// The press of the Windows key held now was kept from Windows (it may still be the dock's
-/// Start); `WIN_VK` says which key, `WIN_LAST` when the hook last saw it (event time, ms).
-static WIN_SWALLOWED: AtomicBool = AtomicBool::new(false);
-static WIN_VK: AtomicU32 = AtomicU32::new(0);
-static WIN_LAST: AtomicU32 = AtomicU32::new(0);
-
 const VK_X: u32 = 0x58;
 /// An unassigned key: pressed while Windows is down, so releasing Windows doesn't open Start.
 const VK_MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
@@ -412,77 +401,159 @@ fn announce(key: &'static str) {
     });
 }
 
+/// What the hook remembers between key events (its thread only).
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+struct Keys {
+    /// A Windows key is down.
+    held: bool,
+    /// ... and no other key was pressed since.
+    alone: bool,
+    /// Its press was kept from Windows (it may still be the dock's Start).
+    swallowed: bool,
+    /// Which Windows key that was.
+    win_vk: u32,
+    /// Event time (ms) of the last Windows key press the hook saw.
+    last: u32,
+    /// The X of a Win+X the dock took is down: its release is swallowed too.
+    x_taken: bool,
+}
+
+/// One real (not injected) key event, with what the hook reads beside it.
+#[derive(Clone, Copy, Debug)]
+struct KeyEvent {
+    vk: u32,
+    down: bool,
+    /// WM_KEYUP / WM_SYSKEYUP.
+    up: bool,
+    time: u32,
+    /// Shift, Ctrl or Alt is down.
+    modifiers: bool,
+    /// Windows itself sees a Windows key down (GetAsyncKeyState).
+    win_down: bool,
+    take_x: bool,
+    take_win: bool,
+}
+
+/// Keys the hook sends itself.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Send {
+    Nothing,
+    /// The Windows key goes down for Windows (its real press was kept back).
+    PressWin(u32),
+    /// The masking key, then the release of this Windows key.
+    MaskThenRelease(u32),
+    /// The masking key alone.
+    Mask,
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+struct Verdict {
+    /// The event stops here (Windows and the app in front never see it).
+    swallow: bool,
+    send: Send,
+    /// "win" (Start) or "x" (the quick menu) for the dock.
+    announce: Option<&'static str>,
+}
+
+const PASS: Verdict = Verdict { swallow: false, send: Send::Nothing, announce: None };
+
+fn is_win_key(vk: u32) -> bool {
+    vk == VK_LWIN.0 as u32 || vk == VK_RWIN.0 as u32
+}
+
+/// The whole decision, with no side effects, so it can be tested: what to do with one key event.
+fn step(k: &mut Keys, e: &KeyEvent) -> Verdict {
+    let mut send = Send::Nothing;
+    if is_win_key(e.vk) && e.down {
+        // A repeat comes within a moment of the last event; a press after a release the hook
+        // missed (it was off for a moment) does not.
+        let last = std::mem::replace(&mut k.last, e.time);
+        let repeat = k.held && e.time.wrapping_sub(last) < 1000;
+        if repeat {
+            if k.swallowed {
+                return Verdict { swallow: true, ..PASS };
+            }
+        } else {
+            k.held = true;
+            k.alone = true;
+            k.swallowed = false;
+            if e.take_win && !e.modifiers {
+                // Kept from Windows until it turns out to be a shortcut (another key comes): a
+                // lone press never reaches it, so its Start can't open.
+                k.win_vk = e.vk;
+                k.swallowed = true;
+                return Verdict { swallow: true, ..PASS };
+            }
+        }
+    } else if is_win_key(e.vk) {
+        let alone = std::mem::replace(&mut k.alone, false);
+        k.held = false;
+        if std::mem::replace(&mut k.swallowed, false) {
+            // Windows never saw this press: its release goes nowhere either.
+            return Verdict { swallow: true, send: Send::Nothing, announce: if alone { Some("win") } else { None } };
+        }
+        if alone && !e.modifiers && e.take_win {
+            return Verdict { swallow: true, send: Send::MaskThenRelease(e.vk), announce: Some("win") };
+        }
+    } else if e.down {
+        k.alone = false;
+        let taken_x = e.vk == VK_X && e.take_x && !e.modifiers;
+        if !taken_x && std::mem::replace(&mut k.swallowed, false) {
+            // A shortcut after all (Win+E, Win+Shift+S, ...): Windows gets the press first
+            // (input sent from the hook is handled before the key being hooked).
+            send = Send::PressWin(k.win_vk);
+        }
+    }
+    if e.vk == VK_X && e.take_x {
+        if e.down {
+            let win = k.swallowed || e.win_down;
+            if win && !e.modifiers {
+                let mut announce = None;
+                if !std::mem::replace(&mut k.x_taken, true) {
+                    // With the press kept from Windows there is nothing to mask.
+                    if !k.swallowed {
+                        send = Send::Mask;
+                    }
+                    announce = Some("x");
+                }
+                return Verdict { swallow: true, send, announce };
+            }
+        } else if e.up && std::mem::replace(&mut k.x_taken, false) {
+            return Verdict { swallow: true, send, announce: None };
+        }
+    }
+    Verdict { swallow: false, send, announce: None }
+}
+
+static KEYS: Mutex<Keys> = Mutex::new(Keys { held: false, alone: false, swallowed: false, win_vk: 0, last: 0, x_taken: false });
+
 unsafe extern "system" fn key_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam.0 != 0 {
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let msg = wparam.0 as u32;
-        let injected = info.flags.0 & LLKHF_INJECTED.0 != 0;
-        let is_win = info.vkCode == VK_LWIN.0 as u32 || info.vkCode == VK_RWIN.0 as u32;
-        let key_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-        if !injected {
-            let other = down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU);
-            if is_win && key_down {
-                // A repeat comes within a moment of the last event; a press after a release the
-                // hook missed (it was off for a moment) does not.
-                let last = WIN_LAST.swap(info.time, Ordering::SeqCst);
-                let repeat = WIN_HELD.load(Ordering::SeqCst) && info.time.wrapping_sub(last) < 1000;
-                if repeat {
-                    if WIN_SWALLOWED.load(Ordering::SeqCst) {
-                        return LRESULT(1);
-                    }
-                } else {
-                    WIN_HELD.store(true, Ordering::SeqCst);
-                    WIN_ALONE.store(true, Ordering::SeqCst);
-                    WIN_SWALLOWED.store(false, Ordering::SeqCst);
-                    if TAKE_WIN.load(Ordering::SeqCst) && !other {
-                        // Kept from Windows until it turns out to be a shortcut (another key
-                        // comes): a lone press never reaches it, so its Start can't open.
-                        WIN_VK.store(info.vkCode, Ordering::SeqCst);
-                        WIN_SWALLOWED.store(true, Ordering::SeqCst);
-                        return LRESULT(1);
-                    }
-                }
-            } else if is_win {
-                let alone = WIN_ALONE.swap(false, Ordering::SeqCst);
-                WIN_HELD.store(false, Ordering::SeqCst);
-                if WIN_SWALLOWED.swap(false, Ordering::SeqCst) {
-                    // Windows never saw this press: its release goes nowhere either.
-                    if alone {
-                        announce("win");
-                    }
-                    return LRESULT(1);
-                }
-                if alone && !other && TAKE_WIN.load(Ordering::SeqCst) {
-                    release_after_mask(VIRTUAL_KEY(info.vkCode as u16));
-                    announce("win");
-                    return LRESULT(1);
-                }
-            } else if key_down {
-                WIN_ALONE.store(false, Ordering::SeqCst);
-                let taken_x = info.vkCode == VK_X && TAKE_X.load(Ordering::SeqCst) && !other;
-                if !taken_x && WIN_SWALLOWED.swap(false, Ordering::SeqCst) {
-                    // A shortcut after all (Win+E, Win+Shift+S, ...): Windows gets the press
-                    // first (input sent from here is handled before the key being hooked).
-                    press_windows_key(VIRTUAL_KEY(WIN_VK.load(Ordering::SeqCst) as u16));
-                }
+        // Keys this hook (or anything else) injects pass untouched.
+        if info.flags.0 & LLKHF_INJECTED.0 == 0 {
+            let event = KeyEvent {
+                vk: info.vkCode,
+                down: msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN,
+                up: msg == WM_KEYUP || msg == WM_SYSKEYUP,
+                time: info.time,
+                modifiers: down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU),
+                win_down: down(VK_LWIN) || down(VK_RWIN),
+                take_x: TAKE_X.load(Ordering::SeqCst),
+                take_win: TAKE_WIN.load(Ordering::SeqCst),
+            };
+            let verdict = step(&mut KEYS.lock().unwrap_or_else(|p| p.into_inner()), &event);
+            match verdict.send {
+                Send::Nothing => {}
+                Send::PressWin(vk) => press_windows_key(VIRTUAL_KEY(vk as u16)),
+                Send::MaskThenRelease(vk) => release_after_mask(VIRTUAL_KEY(vk as u16)),
+                Send::Mask => mask_windows_key(),
             }
-        }
-        if info.vkCode == VK_X && !injected && TAKE_X.load(Ordering::SeqCst) {
-            if key_down {
-                let swallowed = WIN_SWALLOWED.load(Ordering::SeqCst);
-                let win = swallowed || down(VK_LWIN) || down(VK_RWIN);
-                let other = down(VK_SHIFT) || down(VK_CONTROL) || down(VK_MENU);
-                if win && !other {
-                    if !X_TAKEN.swap(true, Ordering::SeqCst) {
-                        // With the press kept from Windows there is nothing to mask.
-                        if !swallowed {
-                            mask_windows_key();
-                        }
-                        announce("x");
-                    }
-                    return LRESULT(1);
-                }
-            } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) && X_TAKEN.swap(false, Ordering::SeqCst) {
+            if let Some(key) = verdict.announce {
+                announce(key);
+            }
+            if verdict.swallow {
                 return LRESULT(1);
             }
         }
@@ -523,9 +594,7 @@ pub fn start_hook(app: AppHandle, _generation: u64) {
             }
             HOOK_THREAD.store(0, Ordering::SeqCst);
             let _ = unsafe { UnhookWindowsHookEx(hook) };
-            X_TAKEN.store(false, Ordering::SeqCst);
-            WIN_HELD.store(false, Ordering::SeqCst);
-            WIN_ALONE.store(false, Ordering::SeqCst);
+            *KEYS.lock().unwrap_or_else(|p| p.into_inner()) = Keys::default();
             tracing::info!("keyboard hook off: Win+X and the Windows key are Windows' again");
         }
         HOOK_RUNNING.store(false, Ordering::SeqCst);
@@ -543,5 +612,143 @@ pub fn stop_hook() {
     let thread = HOOK_THREAD.load(Ordering::SeqCst);
     if thread != 0 {
         let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    const LWIN: u32 = 0x5B;
+    const E: u32 = 0x45;
+    const SHIFT: u32 = 0x10;
+
+    /// Feeds events to `step` the way Windows would: `win_down` follows what Windows itself has
+    /// seen (a swallowed press is not seen; one the hook sends is).
+    struct Sim {
+        keys: Keys,
+        time: u32,
+        windows_sees_win: bool,
+        modifiers: bool,
+        take_x: bool,
+        take_win: bool,
+        log: Vec<String>,
+    }
+
+    impl Sim {
+        fn new(take_x: bool, take_win: bool) -> Sim {
+            Sim { keys: Keys::default(), time: 1000, windows_sees_win: false, modifiers: false, take_x, take_win, log: Vec::new() }
+        }
+        fn key(&mut self, vk: u32, down: bool) -> Verdict {
+            self.time += 30;
+            let e = KeyEvent { vk, down, up: !down, time: self.time, modifiers: self.modifiers, win_down: self.windows_sees_win, take_x: self.take_x, take_win: self.take_win };
+            let v = step(&mut self.keys, &e);
+            match v.send {
+                Send::PressWin(_) => {
+                    self.windows_sees_win = true;
+                    self.log.push("sent:win-down".into());
+                }
+                Send::MaskThenRelease(_) => {
+                    self.windows_sees_win = false;
+                    self.log.push("sent:mask,win-up".into());
+                }
+                Send::Mask => self.log.push("sent:mask".into()),
+                Send::Nothing => {}
+            }
+            if !v.swallow {
+                if is_win_key(vk) {
+                    self.windows_sees_win = down;
+                }
+                self.log.push(format!("windows:{vk:#x}-{}", if down { "down" } else { "up" }));
+            }
+            if let Some(a) = v.announce {
+                self.log.push(format!("dock:{a}"));
+            }
+            if vk == SHIFT {
+                self.modifiers = down;
+            }
+            v
+        }
+    }
+
+    #[test]
+    fn a_lone_windows_key_never_reaches_windows() {
+        let mut s = Sim::new(true, true);
+        s.key(LWIN, true);
+        s.key(LWIN, true); // auto-repeat
+        s.key(LWIN, false);
+        assert_eq!(s.log, ["dock:win"]);
+        assert_eq!(s.keys, Keys { last: s.keys.last, win_vk: LWIN, ..Keys::default() });
+        // And again: the second press closes Start the same way.
+        s.key(LWIN, true);
+        s.key(LWIN, false);
+        assert_eq!(s.log, ["dock:win", "dock:win"]);
+    }
+
+    #[test]
+    fn a_shortcut_reaches_windows_whole_and_in_order() {
+        let mut s = Sim::new(true, true);
+        s.key(LWIN, true);
+        s.key(E, true);
+        s.key(E, false);
+        s.key(LWIN, false);
+        assert_eq!(s.log, ["sent:win-down", "windows:0x45-down", "windows:0x45-up", "windows:0x5b-up"]);
+        // Win, then Shift, then S: the Windows key goes first here too.
+        let mut s = Sim::new(true, true);
+        s.key(LWIN, true);
+        s.key(SHIFT, true);
+        s.key(0x53, true);
+        s.key(0x53, false);
+        s.key(SHIFT, false);
+        s.key(LWIN, false);
+        assert_eq!(s.log[..3], ["sent:win-down", "windows:0x10-down", "windows:0x53-down"]);
+        assert_eq!(s.log.last().unwrap(), "windows:0x5b-up");
+        assert!(!s.log.iter().any(|l| l.starts_with("dock:")));
+    }
+
+    #[test]
+    fn win_x_goes_to_the_dock_and_windows_sees_none_of_it() {
+        let mut s = Sim::new(true, true);
+        s.key(LWIN, true);
+        s.key(VK_X, true);
+        s.key(VK_X, true); // auto-repeat
+        s.key(VK_X, false);
+        s.key(LWIN, false);
+        assert_eq!(s.log, ["dock:x"]);
+    }
+
+    #[test]
+    fn with_only_win_x_taken_the_windows_key_is_windows_own() {
+        let mut s = Sim::new(true, false);
+        s.key(LWIN, true);
+        s.key(LWIN, false);
+        assert_eq!(s.log, ["windows:0x5b-down", "windows:0x5b-up"]);
+        // Win+X: Windows saw the press, so it gets the masking key and no X.
+        s.log.clear();
+        s.key(LWIN, true);
+        s.key(VK_X, true);
+        s.key(VK_X, false);
+        s.key(LWIN, false);
+        assert_eq!(s.log, ["windows:0x5b-down", "sent:mask", "dock:x", "windows:0x5b-up"]);
+    }
+
+    #[test]
+    fn ctrl_or_shift_first_leaves_the_windows_key_alone() {
+        let mut s = Sim::new(true, true);
+        s.key(SHIFT, true);
+        s.key(LWIN, true);
+        s.key(LWIN, false);
+        s.key(SHIFT, false);
+        assert_eq!(s.log, ["windows:0x10-down", "windows:0x5b-down", "windows:0x5b-up", "windows:0x10-up"]);
+    }
+
+    #[test]
+    fn a_release_the_hook_missed_does_not_stick() {
+        let mut s = Sim::new(true, true);
+        s.key(LWIN, true); // swallowed; then the hook is off and misses the release
+        s.time += 5000;
+        s.key(LWIN, true); // a new press, not a repeat
+        s.key(E, true);
+        assert_eq!(s.log, ["sent:win-down", "windows:0x45-down"]);
     }
 }

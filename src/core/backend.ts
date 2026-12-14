@@ -207,18 +207,52 @@ export interface ServiceOptions {
 }
 
 /**
+ * The last good answer per call, for a short while: a card opened next to a tile that reads the
+ * same thing (or opened again) starts from it instead of from placeholders, and still fetches
+ * at once. Small and short-lived on purpose; never a source of truth.
+ */
+const LAST_GOOD_MS = 30_000;
+const LAST_GOOD_MAX = 48;
+const lastGood = new Map<string, { data: unknown; at: number }>();
+
+function remember(key: string, data: unknown): void {
+  lastGood.delete(key);
+  lastGood.set(key, { data, at: Date.now() });
+  // Oldest first out.
+  for (const k of lastGood.keys()) {
+    if (lastGood.size <= LAST_GOOD_MAX) break;
+    lastGood.delete(k);
+  }
+}
+
+function recall<T>(key: string): { data: T; at: number } | undefined {
+  const hit = lastGood.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > LAST_GOOD_MS) {
+    lastGood.delete(key);
+    return undefined;
+  }
+  return hit as { data: T; at: number };
+}
+
+/** Tests only. */
+export function forgetLastGood(): void {
+  lastGood.clear();
+}
+
+/**
  * Calls `service.method(args)` on mount / when args change, and every `refreshMs` while visible.
- * Keeps the last good data when a refresh fails (`error` is set, `data` stays).
+ * Keeps the last good data when a refresh fails (`error` is set, `data` stays). Starts from the
+ * last good answer another caller got in the past half minute, if any (see `lastGood`).
  */
 export function useService<T>(service: string, method: string, args?: unknown, opts: ServiceOptions = {}): ServiceState<T> {
   const visible = useIsVisible();
   const enabled = (opts.enabled ?? true) && visible;
   const argsKey = JSON.stringify(args ?? null);
-  const [state, setState] = useState<Omit<ServiceState<T>, "refresh">>({
-    data: undefined,
-    error: undefined,
-    loading: enabled,
-    updatedAt: undefined,
+  const cacheKey = `${service}.${method}:${argsKey}`;
+  const [state, setState] = useState<Omit<ServiceState<T>, "refresh">>(() => {
+    const known = recall<T>(cacheKey);
+    return { data: known?.data, error: undefined, loading: enabled, updatedAt: known?.at };
   });
   const seq = useRef(0);
   const lastFetch = useRef(0);
@@ -229,17 +263,19 @@ export function useService<T>(service: string, method: string, args?: unknown, o
     setState((s) => ({ ...s, loading: true }));
     call<T>(service, method, JSON.parse(argsKey))
       .then((data) => {
+        remember(cacheKey, data);
         if (id === seq.current) setState({ data, error: undefined, loading: false, updatedAt: Date.now() });
       })
       .catch((error: BackendError) => {
         if (id === seq.current) setState((s) => ({ ...s, error, loading: false }));
       });
-  }, [service, method, argsKey]);
+  }, [service, method, argsKey, cacheKey]);
 
   useEffect(() => {
     if (!enabled) return;
     const refreshMs = opts.refreshMs;
-    // Coming back on screen: fetch only if the data is older than one refresh period.
+    // Coming back on screen: fetch only if the data is older than one refresh period. `lastFetch`
+    // is this caller's own, so data it started from (another caller's) is always refreshed.
     const due = !refreshMs || Date.now() - lastFetch.current >= refreshMs || state.updatedAt === undefined;
     if (due) run();
     if (!refreshMs) return;

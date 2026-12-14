@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Quick Toggles: the card's switches appear at once. Listing the paired Bluetooth devices took
+  30 seconds on some PCs (the query started a Bluetooth search) and held up the switch states
+  behind it; it now takes a few milliseconds.
+
 ## 0.1.6
 
 - The dock's height is now a share of the screen's height, shown as a percentage next to the

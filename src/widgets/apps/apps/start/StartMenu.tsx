@@ -94,7 +94,7 @@ export function StartMenu(p: StartMenuProps) {
   const [moreRecent, setMoreRecent] = useState(false);
   const [jump, setJump] = useState(false);
   /** An uninstall waiting for a yes: a packaged app, or a program found by its name only. */
-  const [removal, setRemoval] = useState<{ plan: UninstallPlan; name: string; busy: boolean; error: string | null } | null>(null);
+  const [removal, setRemoval] = useState<{ plan: UninstallPlan; entry: AppEntry; busy: boolean; error: string | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -177,7 +177,7 @@ export function StartMenu(p: StartMenuProps) {
       const plan = await call<UninstallPlan>("apps", "uninstall_plan", { name: entry.name, exe: exeOf(entry), aumid: entry.aumid ?? undefined });
       const step = uninstallStep(plan);
       if (step === "settings") openInstalledApps();
-      else if (step === "confirm") setRemoval({ plan, name: entry.name, busy: false, error: null });
+      else if (step === "confirm") setRemoval({ plan, entry, busy: false, error: null });
       else {
         call("apps", "uninstall_run", { token: plan.token }).catch((e) => {
           console.warn("start: uninstall", e);
@@ -193,14 +193,19 @@ export function StartMenu(p: StartMenuProps) {
   };
   const confirmRemoval = async () => {
     if (!removal || removal.busy) return;
-    const { plan } = removal;
+    const { plan, entry } = removal;
     setRemoval({ ...removal, busy: true, error: null });
     try {
       await call("apps", "uninstall_run", { token: plan.token });
       setRemoval(null);
       // A program's uninstaller takes over; a packaged app is gone and the list reloads.
       if (plan.kind === "program") closePopup("start");
-      else installed.refresh();
+      else {
+        // Gone: out of the list (Rust dropped its cached copy), and out of the pins it was in.
+        installed.refresh();
+        if (isPinned(entry)) setPins(pins.filter((x) => x.id !== entry.id));
+        if (p.onDock(entry)) p.unpinFromDock(entry);
+      }
     } catch (e) {
       setRemoval((r) => (r ? { ...r, busy: false, error: e instanceof Error && e.message ? e.message : "Windows could not remove it." } : r));
     }
@@ -498,7 +503,7 @@ export function StartMenu(p: StartMenuProps) {
           <div className="absolute inset-0 z-20 grid place-items-center bg-black/55" onClick={() => !removal.busy && setRemoval(null)}>
             <div
               role="alertdialog"
-              aria-label={`Uninstall ${removal.plan.title || removal.name}`}
+              aria-label={`Uninstall ${removal.plan.title || removal.entry.name}`}
               aria-describedby="start-uninstall-note"
               className="w-[340px] rounded-xl border border-card-line bg-card p-4 shadow-[var(--g-card-shadow)]"
               onClick={(e) => e.stopPropagation()}
@@ -509,7 +514,7 @@ export function StartMenu(p: StartMenuProps) {
                 if (!removal.busy) setRemoval(null);
               }}
             >
-              <div className="text-[14px] font-semibold text-fg">Uninstall {removal.plan.title || removal.name}?</div>
+              <div className="text-[14px] font-semibold text-fg">Uninstall {removal.plan.title || removal.entry.name}?</div>
               <div id="start-uninstall-note" className="mt-1.5 text-[12.5px] text-dim">
                 {removal.plan.kind === "store"
                   ? "Windows removes this app and its data for your account."

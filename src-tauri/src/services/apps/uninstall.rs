@@ -398,6 +398,8 @@ pub fn run(args: RunArgs) -> SvcResult<()> {
             let text = result.ErrorText().map(|s| s.to_string()).unwrap_or_default();
             return Err(SvcError::Internal(if text.trim().is_empty() { format!("Windows could not remove the app ({code:?})") } else { text }));
         }
+        // Gone now: the next read of the installed apps is a fresh one.
+        super::installed::expect_changes(std::time::Duration::from_secs(30));
         return Ok(());
     }
     let rest = args.token.strip_prefix("reg:").ok_or_else(|| SvcError::bad_args("unknown uninstall token"))?;
@@ -409,7 +411,11 @@ pub fn run(args: RunArgs) -> SvcResult<()> {
     let entry = read_entry(root, path, label, key).ok_or_else(|| SvcError::NotFound("Windows no longer lists that app as installed".into()))?;
     let (program, arguments) = launch_of(&entry).ok_or_else(|| SvcError::Unsupported("That app's uninstall command can't be run from here".into()))?;
     tracing::info!(app = %entry.name, "starting an app's uninstaller");
-    launch::open(&launch::OpenArgs { target: program, args: if arguments.is_empty() { None } else { Some(arguments) }, verb: None, cwd: None })
+    launch::open(&launch::OpenArgs { target: program, args: if arguments.is_empty() { None } else { Some(arguments) }, verb: None, cwd: None })?;
+    // Nothing says when the uninstaller finishes (or whether the user goes through with it): for
+    // a while Start reads the installed apps afresh each time it opens.
+    super::installed::expect_changes(std::time::Duration::from_secs(15 * 60));
+    Ok(())
 }
 
 #[cfg(test)]

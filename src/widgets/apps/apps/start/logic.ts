@@ -2,7 +2,7 @@
  * GlintBar Start, the parts without UI: searching, the A-Z list, the first pins and the Settings
  * pages search can find. Kept here so they are tested without rendering.
  */
-import type { AppEntry, RecentItem } from "../../types";
+import type { AppEntry, RecentItem, UninstallPlan } from "../../types";
 
 /** A Settings page search can open (Windows has no API listing them; the common ones). */
 export interface SettingsPage {
@@ -219,4 +219,17 @@ export function when(at: number, now = Date.now()): string {
   if (at >= startOfToday - 86_400_000) return `Yesterday at ${time}`;
   if (at >= startOfToday - 6 * 86_400_000) return d.toLocaleDateString(undefined, { weekday: "long" });
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/**
+ * What Start does with an uninstall plan: start it at once (the app's own uninstaller asks its
+ * own questions), ask first (a packaged app is removed with no window of its own, and a match by
+ * name or by where the uninstaller sits could be another program), or fall back to Windows'
+ * Installed apps.
+ */
+export function uninstallStep(plan: Pick<UninstallPlan, "kind" | "matchedBy" | "token">): "run" | "confirm" | "settings" {
+  if (!plan.token || plan.kind === "none") return "settings";
+  if (plan.kind === "store") return "confirm";
+  // The install folder and the icon name this very program; the rest are good guesses.
+  return plan.matchedBy === "folder" || plan.matchedBy === "icon" ? "run" : "confirm";
 }

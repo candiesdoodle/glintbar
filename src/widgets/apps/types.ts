@@ -140,6 +140,17 @@ export interface EverythingResults {
   items: EverythingItem[];
 }
 
+/** How an app would be uninstalled (apps.uninstall_plan). */
+export interface UninstallPlan {
+  /** Its own uninstaller, removal by Windows (a packaged app), or nothing found. */
+  kind: "program" | "store" | "none";
+  /** What Windows calls it. */
+  title: string;
+  matchedBy: "folder" | "icon" | "uninstaller" | "name" | "package" | "";
+  /** For apps.uninstall_run. */
+  token: string;
+}
+
 /** GlintBar Start's footer (apps.start_account). */
 export interface StartAccount {
   name: string;

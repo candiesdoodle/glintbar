@@ -31,6 +31,8 @@ mod pins;
 #[cfg(windows)]
 mod startmenu;
 #[cfg(windows)]
+mod uninstall;
+#[cfg(windows)]
 mod util;
 #[cfg(windows)]
 mod winx;
@@ -54,7 +56,7 @@ mod win {
     use serde::Deserialize;
     use tauri::AppHandle;
 
-    use super::{capture, everything, files, hook, icons, installed, jumplist, pins, startmenu, winx, wnd};
+    use super::{capture, everything, files, hook, icons, installed, jumplist, pins, startmenu, uninstall, winx, wnd};
     use crate::error::{SvcError, SvcResult};
     use crate::registry::{run_blocking, NoArgs, Registrar};
     use crate::services::core::launch::{open, OpenArgs};
@@ -216,6 +218,8 @@ mod win {
             Ok(everything::search(&a.query, a.limit.unwrap_or(20)))
         });
         reg.add_blocking("apps", "everything_open", |_app: AppHandle, a: EverythingArgs| everything::open_search(&a.query));
+        reg.add_blocking("apps", "uninstall_plan", |_app: AppHandle, a: uninstall::PlanArgs| uninstall::plan(a));
+        reg.add_blocking("apps", "uninstall_run", |_app: AppHandle, a: uninstall::RunArgs| uninstall::run(a));
         reg.add_blocking("apps", "start_account", |_app: AppHandle, _: NoArgs| Ok(startmenu::account()));
         reg.on_topic("apps", "winx", winx::start_hook, |_app: AppHandle| winx::stop_hook());
         reg.on_cleanup(winx::stop_hook);

@@ -29,8 +29,8 @@ import { cx } from "../../../../ui";
 import { launchEntry, openTarget, reveal } from "../../shared/actions";
 import { AppIcon } from "../../shared/AppIcon";
 import { closePopup, FloatingPanel } from "../../shared/popups";
-import type { AppEntry, EverythingResults, JumpList, Recent, RecentItem, StartAccount } from "../../types";
-import { ALPHABET, byLetter, defaultPins, movePin, search, when, type SearchResult } from "./logic";
+import type { AppEntry, EverythingResults, JumpList, Recent, RecentItem, StartAccount, UninstallPlan } from "../../types";
+import { ALPHABET, byLetter, defaultPins, movePin, search, uninstallStep, when, type SearchResult } from "./logic";
 
 const WIDTH = 660;
 const HEIGHT = 740;
@@ -93,6 +93,8 @@ export function StartMenu(p: StartMenuProps) {
   const [allPins, setAllPins] = useState(false);
   const [moreRecent, setMoreRecent] = useState(false);
   const [jump, setJump] = useState(false);
+  /** An uninstall waiting for a yes: a packaged app, or a program found by its name only. */
+  const [removal, setRemoval] = useState<{ plan: UninstallPlan; name: string; busy: boolean; error: string | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -156,9 +158,60 @@ export function StartMenu(p: StartMenuProps) {
         : openTarget(`search-ms:query=${encodeURIComponent(q.trim())}`),
     );
 
+  // After an await: only Start is closed, never a popup the user opened meanwhile.
+  const openInstalledApps = () => {
+    closePopup("start");
+    void runQuick("ms-settings:appsfeatures");
+  };
+  /** One uninstall at a time: a second click while Windows is asked would start a second uninstaller. */
+  const planning = useRef(false);
+  /**
+   * The app's own uninstaller where Windows knows it, a question first for a packaged app or a
+   * match by name, and Windows' Installed apps where nothing was found.
+   */
+  const uninstall = async (entry: AppEntry) => {
+    setMenu(null);
+    if (planning.current) return;
+    planning.current = true;
+    try {
+      const plan = await call<UninstallPlan>("apps", "uninstall_plan", { name: entry.name, exe: exeOf(entry), aumid: entry.aumid ?? undefined });
+      const step = uninstallStep(plan);
+      if (step === "settings") openInstalledApps();
+      else if (step === "confirm") setRemoval({ plan, name: entry.name, busy: false, error: null });
+      else {
+        call("apps", "uninstall_run", { token: plan.token }).catch((e) => {
+          console.warn("start: uninstall", e);
+          openInstalledApps();
+        });
+        closePopup("start");
+      }
+    } catch {
+      openInstalledApps();
+    } finally {
+      planning.current = false;
+    }
+  };
+  const confirmRemoval = async () => {
+    if (!removal || removal.busy) return;
+    const { plan } = removal;
+    setRemoval({ ...removal, busy: true, error: null });
+    try {
+      await call("apps", "uninstall_run", { token: plan.token });
+      setRemoval(null);
+      // A program's uninstaller takes over; a packaged app is gone and the list reloads.
+      if (plan.kind === "program") closePopup("start");
+      else installed.refresh();
+    } catch (e) {
+      setRemoval((r) => (r ? { ...r, busy: false, error: e instanceof Error && e.message ? e.message : "Windows could not remove it." } : r));
+    }
+  };
+
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
-      if (menu || jump) {
+      if (removal) {
+        if (!removal.busy) setRemoval(null);
+        e.stopPropagation();
+      } else if (menu || jump) {
         setMenu(null);
         setJump(false);
         e.stopPropagation();
@@ -277,6 +330,7 @@ export function StartMenu(p: StartMenuProps) {
                 onOpen={(admin) => openResult(selected, admin)}
                 onPin={() => selected.app && togglePin(selected.app)}
                 onDockToggle={() => selected.app && (p.onDock(selected.app) ? p.unpinFromDock(selected.app) : p.pinToDock(selected.app))}
+                onUninstall={() => selected.app && void uninstall(selected.app)}
               />
             )}
           </div>
@@ -440,6 +494,46 @@ export function StartMenu(p: StartMenuProps) {
           </div>
         )}
 
+        {removal && (
+          <div className="absolute inset-0 z-20 grid place-items-center bg-black/55" onClick={() => !removal.busy && setRemoval(null)}>
+            <div
+              role="alertdialog"
+              aria-label={`Uninstall ${removal.plan.title || removal.name}`}
+              aria-describedby="start-uninstall-note"
+              className="w-[340px] rounded-xl border border-card-line bg-card p-4 shadow-[var(--g-card-shadow)]"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                // Esc closes the question, not Start (a removal under way is left to finish).
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (!removal.busy) setRemoval(null);
+              }}
+            >
+              <div className="text-[14px] font-semibold text-fg">Uninstall {removal.plan.title || removal.name}?</div>
+              <div id="start-uninstall-note" className="mt-1.5 text-[12.5px] text-dim">
+                {removal.plan.kind === "store"
+                  ? "Windows removes this app and its data for your account."
+                  : `Windows lists this as "${removal.plan.title}". Its uninstaller will start.`}
+              </div>
+              {removal.error && <div className="mt-2 text-[12px] text-warn">{removal.error}</div>}
+              <div className="mt-3.5 flex justify-end gap-2">
+                {/* Focus starts on Cancel: Enter straight away must not uninstall. */}
+                <button type="button" autoFocus disabled={removal.busy} onClick={() => setRemoval(null)} className="h-8 rounded-lg bg-input px-3 text-[13px] text-fg hover:bg-hover disabled:opacity-40">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={removal.busy}
+                  onClick={() => void confirmRemoval()}
+                  className="h-8 rounded-lg bg-bad/15 px-3 text-[13px] font-medium text-bad hover:bg-bad/25 disabled:opacity-40"
+                >
+                  {removal.busy ? "Uninstalling…" : "Uninstall"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {menu && (
           <ContextMenu menu={menu} width={WIDTH} height={HEIGHT}>
             {menu.kind === "app" && (
@@ -452,6 +546,7 @@ export function StartMenu(p: StartMenuProps) {
                 onFront={() => setPins(movePin(pins, pins.findIndex((x) => x.id === menu.entry.id), 0))}
                 onDockToggle={() => (p.onDock(menu.entry) ? p.unpinFromDock(menu.entry) : p.pinToDock(menu.entry))}
                 close={() => setMenu(null)}
+                onUninstall={() => void uninstall(menu.entry)}
               />
             )}
             {menu.kind === "account" && (
@@ -578,6 +673,7 @@ function Detail({
   onOpen,
   onPin,
   onDockToggle,
+  onUninstall,
 }: {
   r: SearchResult;
   pinned: boolean;
@@ -585,6 +681,7 @@ function Detail({
   onOpen: (admin: boolean) => void;
   onPin: () => void;
   onDockToggle: () => void;
+  onUninstall: () => void;
 }) {
   const a = r.app;
   const exe = exeOf(a);
@@ -604,7 +701,7 @@ function Detail({
         {location && <MenuRow icon={FolderOpen} label="Open file location" onClick={() => done(() => reveal(location))} />}
         {a && <MenuRow icon={pinned ? PinOff : Pin} label={pinned ? "Unpin from Start" : "Pin to Start"} onClick={onPin} />}
         {a && <MenuRow icon={onDock ? PinOff : Pin} label={onDock ? "Unpin from dock" : "Pin to dock"} onClick={onDockToggle} />}
-        {a && <MenuRow icon={Trash2} label="Uninstall" danger onClick={() => done(() => void runQuick("ms-settings:appsfeatures"))} />}
+        {a && <MenuRow icon={Trash2} label="Uninstall" danger onClick={onUninstall} />}
       </div>
       {recentRows.length > 0 && (
         <>
@@ -700,6 +797,7 @@ function AppMenuRows({
   onFront,
   onDockToggle,
   close,
+  onUninstall,
 }: {
   entry: AppEntry;
   pinned: boolean;
@@ -709,6 +807,7 @@ function AppMenuRows({
   onFront: () => void;
   onDockToggle: () => void;
   close: () => void;
+  onUninstall: () => void;
 }) {
   const exe = exeOf(entry);
   const jump = useService<JumpList>("apps", "jump_list", { aumid: entry.aumid ?? undefined, exe: entry.exe ?? undefined, limit: 5 });
@@ -746,7 +845,7 @@ function AppMenuRows({
       <div className="my-1 border-t border-line" />
       {exe && <MenuRow icon={ShieldCheck} label="Run as administrator" onClick={() => done(() => launchEntry(entry, { admin: true }))} />}
       {exe && <MenuRow icon={FolderOpen} label="Open file location" onClick={() => done(() => reveal(exe))} />}
-      <MenuRow icon={Trash2} label="Uninstall" danger onClick={() => done(() => void runQuick("ms-settings:appsfeatures"))} />
+      <MenuRow icon={Trash2} label="Uninstall" danger onClick={onUninstall} />
     </>
   );
 }

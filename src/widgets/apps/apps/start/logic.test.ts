@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppEntry, RecentItem } from "../../types";
-import { byLetter, defaultPins, letterOf, movePin, score, search, when } from "./logic";
+import { byLetter, defaultPins, letterOf, movePin, score, search, uninstallStep, when } from "./logic";
 
 const app = (name: string, extra: Partial<AppEntry> = {}): AppEntry => ({
   id: `aumid:${name.toLowerCase()}`,
@@ -80,5 +80,19 @@ describe("when", () => {
     expect(when(now - 12 * 60_000, now)).toBe("12 min ago");
     expect(when(now - 3 * 3600_000, now)).toBe("3 h ago");
     expect(when(new Date(2026, 11, 12, 19, 2).getTime(), now)).toMatch(/^Yesterday at /);
+  });
+});
+
+describe("uninstalling from Start", () => {
+  it("starts an app's own uninstaller at once, asks before the rest", () => {
+    expect(uninstallStep({ kind: "program", matchedBy: "folder", token: "reg:HKLM:Editor" })).toBe("run");
+    expect(uninstallStep({ kind: "program", matchedBy: "icon", token: "reg:HKLM:Editor" })).toBe("run");
+    expect(uninstallStep({ kind: "program", matchedBy: "uninstaller", token: "reg:HKCU:Editor" })).toBe("confirm");
+    // A name alone could belong to another program.
+    expect(uninstallStep({ kind: "program", matchedBy: "name", token: "reg:HKLM:Editor" })).toBe("confirm");
+    // Windows removes a packaged app with no window of its own.
+    expect(uninstallStep({ kind: "store", matchedBy: "package", token: "pkg:Vendor.App_1.0_x64__abc" })).toBe("confirm");
+    expect(uninstallStep({ kind: "none", matchedBy: "", token: "" })).toBe("settings");
+    expect(uninstallStep({ kind: "program", matchedBy: "folder", token: "" })).toBe("settings");
   });
 });

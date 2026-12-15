@@ -22,6 +22,10 @@
 - A text field in the dock (Start's search, a card's field) gets the keyboard without a synthetic
   Alt key press, and the dock's keyboard hooks (Win+X, the Windows key, Esc for popovers) keep
   working while the dock itself has the keyboard.
+- GlintBar Start: Uninstall starts the app's own uninstaller (the one Windows' Installed apps
+  runs) instead of opening that list. A packaged (Store) app is removed by Windows after a
+  question; where the program was found only by its name or by where its uninstaller sits, Start
+  asks first; where nothing is found, the Installed apps list opens as before.
 - Typing a space or pressing Enter in a field of an Apps panel (Start's search, renaming a group)
   no longer opens the Apps settings card.
 

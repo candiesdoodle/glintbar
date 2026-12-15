@@ -262,6 +262,11 @@ mockService("apps", {
   keys_take: () => undefined,
   everything_search: () => ({ state: "missing", items: [] }),
   everything_open: () => console.info("[mock] Everything"),
+  uninstall_plan: ({ name, aumid }: { name: string; aumid?: string }) =>
+    aumid?.includes("!")
+      ? { kind: "store", title: name, matchedBy: "package", token: `pkg:${aumid.split("!")[0]}_1.0.0.0_x64__sample` }
+      : { kind: "program", title: name, matchedBy: "folder", token: `reg:HKLM:${name}` },
+  uninstall_run: ({ token }: { token: string }) => console.info("[mock] uninstall", token),
   start_account: () => ({
     name: "You",
     picture: null,

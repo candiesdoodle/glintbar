@@ -7,8 +7,9 @@
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    BringWindowToTop, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     SetForegroundWindow, GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
@@ -30,6 +31,36 @@ fn is_own(h: HWND) -> bool {
         GetWindowThreadProcessId(h, Some(&mut pid as *mut u32));
     }
     pid == std::process::id()
+}
+
+/// Brings the dock window `raw` to the foreground for the keyboard (main thread). Not the
+/// toolkit's set_focus: when Windows refuses, that one taps a synthetic Alt key, and right after
+/// the dock's own Start took the Windows key, Windows' Start then opened as well. Here, when
+/// refused, this thread borrows the foreground thread's input state for a moment instead.
+pub(super) fn bring_to_front(raw: isize) {
+    let h = hwnd(raw);
+    unsafe {
+        if GetForegroundWindow() == h {
+            return;
+        }
+        if SetForegroundWindow(h).as_bool() {
+            return;
+        }
+        let fg = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(fg, None);
+        let me = GetCurrentThreadId();
+        let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool();
+        let _ = BringWindowToTop(h);
+        let ok = SetForegroundWindow(h).as_bool();
+        if attached {
+            let _ = AttachThreadInput(me, fg_thread, false);
+        }
+        if ok {
+            tracing::info!(from = %watch::describe_window(fg.0 as isize), "dock brought to the front for the keyboard (input attached)");
+        } else {
+            tracing::warn!(front = %watch::describe_window(fg.0 as isize), "dock could not take the foreground: typing goes to the window in front");
+        }
+    }
 }
 
 /// True while one of GlintBar's own windows is the foreground window.

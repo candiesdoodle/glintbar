@@ -15,7 +15,28 @@ use super::util::{com_init, expand_known_folder_path, item_prop, shell_children,
 
 const CACHE_FOR: Duration = Duration::from_secs(300);
 
+/// While an uninstall may be under way the list is read again every few seconds instead.
+const CACHE_WHILE_CHANGING: Duration = Duration::from_secs(3);
+
 static CACHE: Mutex<Option<(Instant, Vec<AppEntry>)>> = Mutex::new(None);
+/// Until when the set of installed apps is expected to change (`expect_changes`).
+static CHANGING_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// An app is being removed (its uninstaller was started, or Windows removed a package): drop the
+/// cached list and keep re-reading it for `window`, since nothing says when an uninstaller ends.
+pub fn expect_changes(window: Duration) {
+    *CHANGING_UNTIL.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now() + window);
+    *CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// How long a cached list may be used.
+fn cache_life(changing: bool) -> Duration {
+    if changing {
+        CACHE_WHILE_CHANGING
+    } else {
+        CACHE_FOR
+    }
+}
 
 fn looks_like_path(s: &str) -> bool {
     s.contains('\\') || s.contains(':')
@@ -57,12 +78,14 @@ fn enumerate() -> Vec<AppEntry> {
     out
 }
 
-/// Every app in Start, sorted by name. Cached for five minutes.
+/// Every app in Start, sorted by name. Cached for five minutes (a few seconds while an uninstall
+/// may be under way).
 pub fn installed(refresh: bool) -> Vec<AppEntry> {
+    let changing = CHANGING_UNTIL.lock().unwrap_or_else(|p| p.into_inner()).map(|until| Instant::now() < until).unwrap_or(false);
     {
         let cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
         if let Some((at, list)) = cache.as_ref() {
-            if !refresh && at.elapsed() < CACHE_FOR {
+            if !refresh && at.elapsed() < cache_life(changing) {
                 return list.clone();
             }
         }
@@ -196,4 +219,21 @@ pub fn recent_apps(limit: usize) -> Vec<RecentItem> {
         out.push(RecentItem { name: e.name, target: e.target, kind: "app".into(), at, icon: e.icon });
     }
     out
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn the_list_is_reread_soon_while_an_uninstall_may_be_running() {
+        assert_eq!(cache_life(false), CACHE_FOR);
+        assert!(cache_life(true) <= Duration::from_secs(5));
+        // Announcing a change drops what was cached.
+        *CACHE.lock().unwrap() = Some((Instant::now(), Vec::new()));
+        expect_changes(Duration::from_secs(60));
+        assert!(CACHE.lock().unwrap().is_none());
+        assert!(CHANGING_UNTIL.lock().unwrap().map(|t| t > Instant::now()).unwrap_or(false));
+        *CHANGING_UNTIL.lock().unwrap() = None;
+    }
 }

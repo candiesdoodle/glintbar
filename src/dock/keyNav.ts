@@ -8,7 +8,7 @@
 import { useEffect } from "react";
 import { on } from "../core/backend";
 import { WINDOW_LABEL } from "../core/windowLabel";
-import { setKeyboardNav } from "./overlay";
+import { onLastingBlur, setKeyboardNav } from "./overlay";
 import { useDockUi } from "./ui";
 
 export const KEYNAV_HOTKEY = { id: "dock-keys", keys: "Win+Alt+T" };
@@ -100,13 +100,12 @@ export function useKeyboardNav(): void {
       if (p.at && Date.now() - p.at > 3000) return;
       startKeyboardNav();
     });
-    const onBlur = () => stopKeyboardNav();
+    const offBlur = onLastingBlur(stopKeyboardNav);
     document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("blur", onBlur);
     return () => {
       off();
       document.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("blur", onBlur);
+      offBlur();
     };
   }, []);
 }

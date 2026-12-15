@@ -84,6 +84,10 @@ struct Dock {
     screen_hits: Vec<Rect>,
     hover: bool,
     held_until: Option<Instant>,
+    /// Brought up over a full-screen app for the dock's own Start (the Windows key): stays up
+    /// while held or while a popover is open, as with Windows' Start.
+    /// When; None = not asked for.
+    over_fullscreen: Option<Instant>,
     visibility: Visibility,
     /// The full-screen window covering this dock's screen (0 = none).
     fullscreen_hwnd: isize,
@@ -121,6 +125,7 @@ impl Dock {
             screen_hits: Vec::new(),
             hover: false,
             held_until: None,
+            over_fullscreen: None,
             visibility: Visibility::Shown,
             fullscreen_hwnd: 0,
             hide_generation: 0,
@@ -609,6 +614,9 @@ pub fn set_overlay(label: &str, height: f64) {
         };
         let was_open = d.overlay > 0.5;
         d.overlay = h;
+        if was_open && h <= 0.5 {
+            d.over_fullscreen = None;
+        }
         let mut grow = false;
         if h > d.sticky + 0.5 {
             d.sticky = h;
@@ -669,6 +677,34 @@ pub fn reveal(label: &str) {
     let l = label.to_string();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(REVEAL_HOLD + Duration::from_millis(100)).await;
+        update_visibility(&l);
+    });
+}
+
+/// The dock's own Start was asked for (the Windows key, through the Apps slice's keyboard
+/// hook): bring the dock up, even over a full-screen app or while auto-hidden, so its page can
+/// open Start. It stays up while Start (any popover) is open, like Windows' Start over a game.
+pub fn bring_up_for_start(label: &str) {
+    {
+        let mut s = state();
+        match s.docks.iter_mut().find(|d| d.label == label) {
+            Some(d) => {
+                d.held_until = Some(Instant::now() + REVEAL_HOLD);
+                d.over_fullscreen = Some(Instant::now());
+            }
+            None => return,
+        }
+    }
+    update_visibility(label);
+    let l = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REVEAL_HOLD + Duration::from_millis(100)).await;
+        // Start never opened: forget the request.
+        if let Some(d) = state().docks.iter_mut().find(|d| d.label == l) {
+            if d.overlay <= 0.5 {
+                d.over_fullscreen = None;
+            }
+        }
         update_visibility(&l);
     });
 }
@@ -1298,7 +1334,8 @@ fn inputs_for(s: &State, d: &Dock) -> VisibilityInputs {
         dragging: s.drag.as_deref() == Some(d.label.as_str()),
         hover: d.hover,
         popover: d.overlay > 0.5,
-        start_open: s.start_open && (s.start_monitor.is_empty() || s.start_monitor == d.monitor_id),
+        start_open: (s.start_open && (s.start_monitor.is_empty() || s.start_monitor == d.monitor_id))
+            || (d.over_fullscreen.is_some() && (d.overlay > 0.5 || d.held_until.map(|t| t > Instant::now()).unwrap_or(false))),
         desktop_in_front: s.desktop_in_front,
         show_on_desktop: s.geo.show_on_desktop,
         held: d.held_until.map(|t| t > Instant::now()).unwrap_or(false),
@@ -1419,9 +1456,22 @@ pub(super) fn dock_screens() -> Vec<(String, String, isize)> {
 }
 
 /// What the foreground watcher found.
-pub(super) fn set_watch_result(start_open: bool, start_monitor: String, desktop: bool, fullscreen: Vec<(String, isize)>) {
+/// `front`: the window in front. When it is the full-screen app a dock was brought up over (the
+/// game was clicked again), that dock goes away again, even with Start still open: the page then
+/// closes its popovers as the dock hides. Not in the first moment after the Windows key, while
+/// the game is still in front and the dock's page hasn't taken the focus yet.
+pub(super) fn set_watch_result(start_open: bool, start_monitor: String, desktop: bool, fullscreen: Vec<(String, isize)>, front: isize) {
     let changed: Vec<String> = {
         let mut s = state();
+        let mut back_to_game: Vec<String> = Vec::new();
+        for d in s.docks.iter_mut() {
+            let fs = fullscreen.iter().find(|(l, _)| *l == d.label).map(|(_, h)| *h).unwrap_or(0);
+            if fs != 0 && fs == front && d.over_fullscreen.map(|t| t.elapsed() > Duration::from_millis(700)).unwrap_or(false) {
+                d.over_fullscreen = None;
+                d.held_until = None;
+                back_to_game.push(d.label.clone());
+            }
+        }
         let global = s.start_open != start_open || s.start_monitor != start_monitor || s.desktop_in_front != desktop;
         s.start_open = start_open;
         s.start_monitor = start_monitor;
@@ -1432,7 +1482,7 @@ pub(super) fn set_watch_result(start_open: bool, start_monitor: String, desktop:
             if d.fullscreen_hwnd != fs {
                 d.fullscreen_hwnd = fs;
                 out.push(d.label.clone());
-            } else if global {
+            } else if global || back_to_game.contains(&d.label) {
                 out.push(d.label.clone());
             }
         }

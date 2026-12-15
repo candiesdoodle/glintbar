@@ -6,10 +6,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
+import { onLastingBlur } from "../../../dock/overlay";
 import { Popover } from "../../../dock/Popover";
 import { onDismiss, useDockUi, type Anchor } from "../../../dock/ui";
 
-export type PopupKind = "menu" | "preview" | "group" | "stack" | "suggest";
+export type PopupKind = "menu" | "preview" | "group" | "stack" | "suggest" | "start";
 
 export interface PopupState {
   kind: PopupKind;
@@ -90,21 +91,30 @@ export function FloatingPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close.current();
     };
-    const onBlur = () => close.current();
+    // Another app was clicked.
+    const offBlur = onLastingBlur(() => close.current());
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onBlur);
     return () => {
+      offBlur();
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onBlur);
     };
   }, [id, keepOpenOn]);
   return createPortal(
     <Popover id={id} anchor={anchor} width={width} maxHeight={maxHeight} className={className} offset={lift}>
       {/* React events from a portal still reach the tile that rendered it: without this, a click
-          in a panel would also count as a click on the tile and open its card. */}
-      <div className="contents" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          in a panel would also count as a click on the tile and open its card, and Space or Enter
+          typed in a panel's field would too (the dock opens a tile's card on those keys). Esc
+          goes on: it closes the panel. */}
+      <div
+        className="contents"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") e.stopPropagation();
+        }}
+      >
         {children}
       </div>
     </Popover>,

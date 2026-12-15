@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { registerHit } from "../../../dock/hitRegion";
 import { setOverlayHeight } from "../../../dock/overlay";
 import { createPortal } from "react-dom";
-import { call } from "../../../core/backend";
+import { call, on } from "../../../core/backend";
+import { WINDOW_LABEL } from "../../../core/windowLabel";
 import type { TileProps } from "../../../core/widget";
 import { useBarMetrics } from "../../../dock/fit";
 import { useDock } from "../../../dock/layout";
@@ -25,6 +26,8 @@ import { SAMPLE_PINS } from "../shared/sample";
 import { useWindows } from "../shared/useWindows";
 import { isGroup, type AppEntry, type Pin, type PinGroup } from "../types";
 import { AppMenu } from "./AppMenu";
+import { QuickMenu } from "./QuickMenu";
+import { StartMenu } from "./start/StartMenu";
 import { AppVisual } from "./AppVisual";
 import { metrics, useAppsView, type AppsConfig } from "./config";
 import { GroupPanel } from "./GroupPanel";
@@ -90,6 +93,7 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
   const runningCount = apps.length - pinnedCount;
 
   const setPins = useCallback((next: Pin[]) => setConfig({ pins: next }), [setConfig]);
+  const setStartPins = useCallback((startPins: AppEntry[]) => setConfig({ startPins }), [setConfig]);
 
   // ---- layout ---------------------------------------------------------------------------------
   const rootRef = useRef<HTMLDivElement>(null);
@@ -118,6 +122,32 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
   useEffect(() => {
     if (popup && popup.key !== START_KEY && !popupApp) closePopup();
   }, [popup, popupApp]);
+
+  // Win+X and the Windows key (options): Rust takes the keys and names the dock on the pointer's
+  // screen. Only presses after this tile mounted count (a topic replays its last value to new
+  // listeners).
+  const takeX = !!config.winX;
+  const takeWin = !!config.ownStart && config.winKey !== false;
+  const hookOn = !isSample && config.showStart && (takeX || takeWin);
+  useEffect(() => {
+    if (hookOn) call("apps", "keys_take", { x: takeX, win: takeWin }).catch(() => {});
+  }, [hookOn, takeX, takeWin]);
+  // Listened to directly (not useTopic): it must keep running while the dock is hidden under a
+  // full-screen game, where Rust brings the dock up for the Windows key before telling us.
+  const mountedAt = useRef(Date.now());
+  const lastWinX = useRef(0);
+  useEffect(() => {
+    if (!hookOn) return;
+    return on<{ label: string; at: number; key?: "x" | "win" }>("apps", "winx", (p) => {
+      if (!p || p.label !== WINDOW_LABEL || p.at <= mountedAt.current || p.at === lastWinX.current) return;
+      lastWinX.current = p.at;
+      // Pressed again, the same menu closes, as in Windows.
+      const kind = p.key === "win" ? "start" : "menu";
+      const cur = usePopup.getState().open;
+      if (cur?.key === START_KEY && cur.kind === kind) closePopup();
+      else show(kind, START_KEY);
+    });
+  }, [hookOn, show]);
 
   // ---- hover: names and previews ----------------------------------------------------------------
   const [hovered, setHovered] = useState<string | null>(null);
@@ -544,13 +574,21 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
         onClick: (e) => {
           e.stopPropagation();
           setLabelFor(null);
+          if (config.ownStart) {
+            // GlintBar Start; a second click closes it.
+            const cur = usePopup.getState().open;
+            if (cur?.key === START_KEY && cur.kind === "start") closePopup();
+            else show("start", START_KEY);
+            return;
+          }
+          closePopup();
           call("apps", "start_menu").catch(() => {});
         },
         onContextMenu: (e) => {
           e.preventDefault();
           e.stopPropagation();
           setLabelFor(null);
-          call("apps", "quick_menu").catch(() => {});
+          show("menu", START_KEY);
         },
       };
   const bindMagnified = (key: string): ItemHandlers => {
@@ -676,6 +714,20 @@ export function AppsTile({ instanceId, config: own, setConfig, size, openCard, i
       )}
       {labelText && labelEl && !popup && !drag?.started && hovered === labelFor && <HoverLabel anchor={anchorOf(labelEl)} text={labelText} />}
 
+      {popup?.kind === "menu" && popup.key === START_KEY && <QuickMenu anchor={popup.anchor} keepOpenOn={keepOn} />}
+      {popup?.kind === "start" && popup.key === START_KEY && (
+        <StartMenu
+          anchor={popup.anchor}
+          keepOpenOn={keepOn}
+          pins={config.startPins}
+          setPins={setStartPins}
+          view={config.startView ?? "list"}
+          setView={(startView) => setConfig({ startView })}
+          onDock={(e) => hasPin(pins, e.id)}
+          pinToDock={(e) => !hasPin(pins, e.id) && setPins([...pins, e])}
+          unpinFromDock={(e) => setPins(removePin(pins, e.id))}
+        />
+      )}
       {popup?.kind === "menu" && popupApp && (
         <AppMenu
           app={popupApp}

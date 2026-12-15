@@ -110,3 +110,52 @@ export interface Capture {
   copied: boolean;
   thumb: string | null;
 }
+
+/** A row of the Start button's quick menu (apps.quick_menu_items). */
+export interface QuickItem {
+  id: string;
+  name: string;
+}
+
+export interface QuickMenu {
+  /** Top to bottom; a divider between groups. */
+  groups: QuickItem[][];
+  /** "Shut down or sign out". */
+  power: QuickItem[];
+}
+
+/** A file or folder Everything found (apps.everything_search). */
+export interface EverythingItem {
+  name: string;
+  path: string;
+  folder: boolean;
+  size?: number | null;
+  /** Unix ms. */
+  modified?: number | null;
+}
+
+export interface EverythingResults {
+  /** "ready", "starting" (ask again shortly) or "missing" (not installed). */
+  state: "ready" | "starting" | "missing";
+  items: EverythingItem[];
+}
+
+/** How an app would be uninstalled (apps.uninstall_plan). */
+export interface UninstallPlan {
+  /** Its own uninstaller, removal by Windows (a packaged app), or nothing found. */
+  kind: "program" | "store" | "none";
+  /** What Windows calls it. */
+  title: string;
+  matchedBy: "folder" | "icon" | "uninstaller" | "name" | "package" | "";
+  /** For apps.uninstall_run. */
+  token: string;
+}
+
+/** GlintBar Start's footer (apps.start_account). */
+export interface StartAccount {
+  name: string;
+  /** Icon source of the account picture ("thumb:<path>"). */
+  picture?: string | null;
+  /** Sleep, Hibernate, Shut down, Restart; ids for apps.quick_menu_run. */
+  power: QuickItem[];
+}

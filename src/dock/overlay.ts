@@ -88,6 +88,39 @@ export function setKeyboardNav(on: boolean): void {
   setFocusable(on || isTextInput(document.activeElement));
 }
 
+/**
+ * Calls `cb` when the page lost the focus for good: another app was clicked. The dock taking the
+ * keyboard for a text field (Rust brings the window forward, then moves the keyboard into the
+ * page) blurs the page for an instant; that is not a reason to close what holds the field.
+ * Returns the function that stops listening.
+ */
+export function onLastingBlur(cb: () => void): () => void {
+  let check: ReturnType<typeof setTimeout> | undefined;
+  const onBlur = () => {
+    clearTimeout(check);
+    check = setTimeout(() => {
+      if (!document.hasFocus()) cb();
+    }, 150);
+  };
+  window.addEventListener("blur", onBlur);
+  return () => {
+    clearTimeout(check);
+    window.removeEventListener("blur", onBlur);
+  };
+}
+
+/**
+ * For a panel that opens with a text field focused (Start's search): asks for the keyboard
+ * outright. The page gets no focus event for a field focused while another window is in front
+ * (a full-screen game), so waiting for one would leave the keyboard, and the game's hold on the
+ * pointer, with that window.
+ */
+export function requestKeyboard(): void {
+  if (focusable && document.hasFocus()) return;
+  focusable = true;
+  call("shell", "set_focusable", { label: WINDOW_LABEL, focusable: true }).catch(() => {});
+}
+
 export function setFocusable(value: boolean): void {
   if (value === focusable) return;
   focusable = value;
@@ -138,7 +171,12 @@ function scheduleFocusCheck(): void {
 /** Global listeners: take focus while a text field is focused, give it back afterwards. */
 export function installFocusHandling(): void {
   document.addEventListener("focusin", (e) => {
-    if (isTextInput(e.target)) setFocusable(true);
+    if (!isTextInput(e.target)) return;
+    // Believed focusable, yet another window has the keyboard (the dock was hidden under a
+    // full-screen app while it held the focus, and never let go): ask again, or the typing
+    // would go to that window.
+    if (focusable && !document.hasFocus()) focusable = false;
+    setFocusable(true);
   });
   document.addEventListener("focusout", () => {
     setTimeout(() => {

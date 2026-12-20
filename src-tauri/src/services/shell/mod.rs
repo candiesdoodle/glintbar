@@ -206,6 +206,14 @@ pub fn show_main(app: &AppHandle) {
     window::reveal(MAIN_WINDOW);
 }
 
+/// The dock is starting an app (the Apps slice, as it launches one): if the dock holds the
+/// keyboard, it must not hand the foreground back to the previous window when it lets go, since
+/// the new app's window is about to take it.
+pub fn expect_new_foreground() {
+    #[cfg(windows)]
+    focus::expect_new_foreground();
+}
+
 /// While false (the default) clicking the dock never takes focus from the app you are in.
 /// The UI turns it on while a text input is focused and off again afterwards; then the window
 /// the user was in gets the foreground back (focus.rs).
@@ -220,6 +228,22 @@ pub fn set_focusable(app: &AppHandle, label: &str, focusable: bool) -> SvcResult
         }
     }
     w.set_focusable(focusable)?;
+    #[cfg(windows)]
+    if focusable {
+        // After the style change above (queued on the main thread too).
+        // Then the keyboard into the page itself (the WebView2 control), so the focused text
+        // field gets the typing straight away.
+        let raw = w.hwnd()?.0 as isize;
+        let page = w.clone();
+        window::on_main(move || {
+            focus::bring_to_front(raw);
+            let webview: &tauri::Webview<_> = page.as_ref();
+            if let Err(e) = webview.set_focus() {
+                tracing::warn!("could not move the keyboard into the dock's page: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
     if focusable {
         w.set_focus()?;
     }

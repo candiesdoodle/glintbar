@@ -4,6 +4,7 @@ import { CardHost } from "./CardHost";
 import { ContextMenu } from "./ContextMenu";
 import { DockStrip } from "./DockBar";
 import { useKeyboardNav } from "./keyNav";
+import { onLastingBlur } from "./overlay";
 import { useGeometrySync, useHotkeys, useShell, useShellBridge } from "./shell";
 import { ui, useDockUi, type PanelId } from "./ui";
 import { WelcomeHint } from "./WelcomeHint";
@@ -28,18 +29,18 @@ function useDismissal() {
       if (inMenu || t?.closest("[data-glintbar-panel]") || t?.closest("[data-glintbar-tile], [data-glintbar-magnify]")) return;
       ui.closeAll();
     };
-    const onBlur = () => {
-      // Clicking another app while we had focus.
+    // Clicking another app while we had focus (not the blink of the dock taking the keyboard
+    // for a card's text field, which closed the card as its field was focused).
+    const offBlur = onLastingBlur(() => {
       const s = useDockUi.getState();
       if (s.menu || s.card) useDockUi.setState({ menu: null, card: null });
-    };
+    });
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("blur", onBlur);
+      offBlur();
     };
   }, []);
 }

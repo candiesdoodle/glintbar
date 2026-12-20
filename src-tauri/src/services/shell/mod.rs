@@ -206,6 +206,14 @@ pub fn show_main(app: &AppHandle) {
     window::reveal(MAIN_WINDOW);
 }
 
+/// The dock is starting an app (the Apps slice, as it launches one): if the dock holds the
+/// keyboard, it must not hand the foreground back to the previous window when it lets go, since
+/// the new app's window is about to take it.
+pub fn expect_new_foreground() {
+    #[cfg(windows)]
+    focus::expect_new_foreground();
+}
+
 /// While false (the default) clicking the dock never takes focus from the app you are in.
 /// The UI turns it on while a text input is focused and off again afterwards; then the window
 /// the user was in gets the foreground back (focus.rs).

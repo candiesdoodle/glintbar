@@ -155,6 +155,9 @@ mod win {
         if raw.is_empty() {
             return Err(SvcError::bad_args("no target was given to open"));
         }
+        // Its window is about to come forward: the dock, if it has the keyboard (Start over a
+        // full-screen game), must not give the foreground back to the game meanwhile.
+        crate::services::shell::expect_new_foreground();
         let target = match raw.strip_prefix("aumid:") {
             Some(id) => format!("shell:AppsFolder\\{id}"),
             None => raw.to_string(),

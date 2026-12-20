@@ -26,6 +26,8 @@
   runs) instead of opening that list. A packaged (Store) app is removed by Windows after a
   question; where the program was found only by its name or by where its uninstaller sits, Start
   asks first; where nothing is found, the Installed apps list opens as before.
+- An app started from the dock while the dock has the keyboard (GlintBar Start opened over a
+  full-screen game) comes forward and stays there; the game no longer jumped back over it.
 - Typing a space or pressing Enter in a field of an Apps panel (Start's search, renaming a group)
   no longer opens the Apps settings card.
 

@@ -87,15 +87,24 @@ fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
 }
 
+fn window_icon_file(source: &str) -> std::path::PathBuf {
+    cache_dir("window-icons").join(format!("{:016x}.png", fnv1a(&source.to_lowercase())))
+}
+
 /// The icon for `source` as a PNG data URL, or None when Windows has none.
 pub fn icon(source: &str, size: u32) -> SvcResult<Option<String>> {
     let source = source.trim();
-    // Window icons are borrowed from the app; never destroy them or cache them on disk.
+    // Persist the image under the stable app source, never under a reusable window handle.
     let source = if let Some(window) = source.strip_prefix("window:") {
         let (raw, fallback) = window.split_once('|').ok_or_else(|| SvcError::bad_args("invalid window icon source"))?;
         let raw = raw.parse::<i64>().map_err(|_| SvcError::bad_args("invalid window handle"))?;
-        if let Some(url) = window_icon(raw) {
-            return Ok(Some(url));
+        if let Some(png) = window_icon(raw) {
+            if !fallback.is_empty() {
+                if let Err(e) = std::fs::write(window_icon_file(fallback), &png) {
+                    tracing::warn!("could not save window icon: {e}");
+                }
+            }
+            return Ok(Some(data_url("image/png", &png)));
         }
         fallback
     } else {
@@ -103,6 +112,9 @@ pub fn icon(source: &str, size: u32) -> SvcResult<Option<String>> {
     };
     if source.is_empty() {
         return Err(SvcError::bad_args("nothing to take an icon from"));
+    }
+    if let Ok(png) = std::fs::read(window_icon_file(source)) {
+        return Ok(Some(data_url("image/png", &png)));
     }
     let size = size.clamp(16, 256);
     let file = cache_dir("icons").join(format!("{:016x}.png", fnv1a(&format!("{source}|{size}"))));
@@ -125,7 +137,7 @@ pub fn icon(source: &str, size: u32) -> SvcResult<Option<String>> {
     }
 }
 
-fn window_icon(raw: i64) -> Option<String> {
+fn window_icon(raw: i64) -> Option<Vec<u8>> {
     let hwnd = to_hwnd(raw);
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool() {
@@ -135,15 +147,15 @@ fn window_icon(raw: i64) -> Option<String> {
             let mut handle = 0usize;
             let sent = SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut handle));
             if sent.0 != 0 && handle != 0 {
-                if let Some(url) = crate::services::system::icon::to_data_url(HICON(handle as *mut c_void)) {
-                    return Some(url);
+                if let Some(png) = crate::services::system::icon::to_png(HICON(handle as *mut c_void)) {
+                    return Some(png);
                 }
             }
         }
         for index in [GCLP_HICON, GCLP_HICONSM] {
             let handle = GetClassLongPtrW(hwnd, index);
-            if let Some(url) = crate::services::system::icon::to_data_url(HICON(handle as *mut c_void)) {
-                return Some(url);
+            if let Some(png) = crate::services::system::icon::to_png(HICON(handle as *mut c_void)) {
+                return Some(png);
             }
         }
     }
@@ -151,6 +163,25 @@ fn window_icon(raw: i64) -> Option<String> {
 }
 
 static PREVIEWS: Mutex<Option<HashMap<i64, (Instant, u32, String)>>> = Mutex::new(None);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_window_icon_survives_a_closed_window_and_size_changes() {
+        let source = format!("glintbar-icon-test-{}.exe", std::process::id());
+        let png = encode_png(1, 1, vec![255, 0, 0, 255]).unwrap();
+        let file = window_icon_file(&source);
+        std::fs::write(&file, &png).unwrap();
+        let closed = icon(&format!("window:0|{source}"), 32);
+        let pinned = icon(&source.to_uppercase(), 128);
+        std::fs::remove_file(file).unwrap();
+        let expected = Some(data_url("image/png", &png));
+        assert_eq!(closed.unwrap(), expected);
+        assert_eq!(pinned.unwrap(), expected);
+    }
+}
 
 fn frame_rect(raw: i64) -> Option<(RECT, RECT)> {
     let hwnd = to_hwnd(raw);

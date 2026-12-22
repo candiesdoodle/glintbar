@@ -28,7 +28,10 @@ export function loadIcon(source: string, size: number): Promise<string | null> {
     p = call<string | null>("apps", "icon", { source, size })
       .catch(() => null)
       .then((url) => {
+        url = cache.get(key) ?? url;
         cache.set(key, url);
+        const fallback = source.startsWith("window:") ? source.slice(source.indexOf("|") + 1) : "";
+        if (url && fallback) cache.set(`${size}|${fallback}`, url);
         pending.delete(key);
         return url;
       });

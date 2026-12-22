@@ -33,7 +33,7 @@ mod dnd;
 #[cfg(windows)]
 mod hotspot;
 #[cfg(windows)]
-mod icon;
+pub(crate) mod icon;
 #[cfg(windows)]
 mod language;
 #[cfg(windows)]

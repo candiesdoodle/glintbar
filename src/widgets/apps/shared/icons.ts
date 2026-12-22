@@ -1,7 +1,7 @@
 /**
  * App/file icons from Rust (`apps.icon` -> PNG data URL, cached on disk there) with an
  * in-memory cache here, shared by every tile. Sources: a path, "aumid:<id>", "thumb:<path>",
- * or "sample:<key>" (built-in sample art, no backend call).
+ * "window:<hwnd>|<fallback>" for live app icons, or "sample:<key>" (built-in sample art, no backend call).
  */
 import { useEffect, useState } from "react";
 import { call } from "../../../core/backend";
@@ -28,7 +28,10 @@ export function loadIcon(source: string, size: number): Promise<string | null> {
     p = call<string | null>("apps", "icon", { source, size })
       .catch(() => null)
       .then((url) => {
+        url = cache.get(key) ?? url;
         cache.set(key, url);
+        const fallback = source.startsWith("window:") ? source.slice(source.indexOf("|") + 1) : "";
+        if (url && fallback) cache.set(`${size}|${fallback}`, url);
         pending.delete(key);
         return url;
       });

@@ -32,6 +32,11 @@ fn bits(dc: HDC, bitmap: HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
 
 /// A PNG `data:` URL for the icon, or None when it can't be read (monochrome icons, gone handles).
 pub fn to_data_url(icon: HICON) -> Option<String> {
+    let png = to_png(icon)?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
+pub fn to_png(icon: HICON) -> Option<Vec<u8>> {
     if icon.is_invalid() {
         return None;
     }
@@ -51,7 +56,7 @@ pub fn to_data_url(icon: HICON) -> Option<String> {
     result
 }
 
-fn encode(color: HBITMAP, mask: HBITMAP) -> Option<String> {
+fn encode(color: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
     if color.is_invalid() {
         return None;
     }
@@ -90,5 +95,5 @@ fn encode(color: HBITMAP, mask: HBITMAP) -> Option<String> {
     let img = image::RgbaImage::from_raw(w as u32, h as u32, px)?;
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(img).write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+    Some(out.into_inner())
 }

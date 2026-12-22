@@ -9,14 +9,17 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use windows::core::Interface;
-use windows::Win32::Foundation::{RECT, SIZE};
+use windows::Win32::Foundation::{LPARAM, WPARAM, RECT, SIZE};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject, HGDIOBJ,
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsHungAppWindow, IsIconic, IsWindow, PW_RENDERFULLCONTENT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassLongPtrW, GetWindowRect, IsHungAppWindow, IsIconic, IsWindow, SendMessageTimeoutW,
+    GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL2, PW_RENDERFULLCONTENT, SMTO_ABORTIFHUNG, WM_GETICON,
+};
 
 use super::util::{
     bgra_to_rgb, bgra_to_rgba, bitmap_bgra, cache_dir, com_init, data_url, encode_jpeg, encode_png, fnv1a, shell_item,
@@ -87,6 +90,17 @@ fn modified(path: &Path) -> Option<SystemTime> {
 /// The icon for `source` as a PNG data URL, or None when Windows has none.
 pub fn icon(source: &str, size: u32) -> SvcResult<Option<String>> {
     let source = source.trim();
+    // Window icons are borrowed from the app; never destroy them or cache them on disk.
+    let source = if let Some(window) = source.strip_prefix("window:") {
+        let (raw, fallback) = window.split_once('|').ok_or_else(|| SvcError::bad_args("invalid window icon source"))?;
+        let raw = raw.parse::<i64>().map_err(|_| SvcError::bad_args("invalid window handle"))?;
+        if let Some(url) = window_icon(raw) {
+            return Ok(Some(url));
+        }
+        fallback
+    } else {
+        source
+    };
     if source.is_empty() {
         return Err(SvcError::bad_args("nothing to take an icon from"));
     }
@@ -109,6 +123,31 @@ pub fn icon(source: &str, size: u32) -> SvcResult<Option<String>> {
         }
         None => Ok(None),
     }
+}
+
+fn window_icon(raw: i64) -> Option<String> {
+    let hwnd = to_hwnd(raw);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return None;
+        }
+        for kind in [ICON_BIG, ICON_SMALL2] {
+            let mut handle = 0usize;
+            let sent = SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut handle));
+            if sent.0 != 0 && handle != 0 {
+                if let Some(url) = crate::services::system::icon::to_data_url(HICON(handle as *mut c_void)) {
+                    return Some(url);
+                }
+            }
+        }
+        for index in [GCLP_HICON, GCLP_HICONSM] {
+            let handle = GetClassLongPtrW(hwnd, index);
+            if let Some(url) = crate::services::system::icon::to_data_url(HICON(handle as *mut c_void)) {
+                return Some(url);
+            }
+        }
+    }
+    None
 }
 
 static PREVIEWS: Mutex<Option<HashMap<i64, (Instant, u32, String)>>> = Mutex::new(None);

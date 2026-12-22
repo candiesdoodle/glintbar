@@ -90,7 +90,9 @@ export function buildDockApps(pins: Pin[], windows: WindowInfo[], opts: { showRu
     } else {
       const wins = windows.filter((w) => !used.has(w.hwnd) && entryMatches(pin, w));
       wins.forEach((w) => used.add(w.hwnd));
-      out.push({ key: pin.id, name: pin.name, icon: pin.icon, kind: pin.kind, pin, windows: wins, ...summarize(wins) });
+      const icon = wins.length && pin.kind === "app" && eq(pin.icon, pin.exe)
+        ? `window:${wins[0].hwnd}|${pin.icon}` : pin.icon;
+      out.push({ key: pin.id, name: pin.name, icon, kind: pin.kind, pin, windows: wins, ...summarize(wins) });
     }
   }
   if (!opts.showRunning) return out;
@@ -107,7 +109,7 @@ export function buildDockApps(pins: Pin[], windows: WindowInfo[], opts: { showRu
   const running = [...groups.entries()].sort((a, b) => (seen.get(a[0]) ?? 0) - (seen.get(b[0]) ?? 0));
   for (const [key, wins] of running) {
     const first = wins[0];
-    out.push({ key, name: first.appName || first.title, icon: windowIcon(first), kind: "app", windows: wins, ...summarize(wins) });
+    out.push({ key, name: first.appName || first.title, icon: `window:${first.hwnd}|${windowIcon(first)}`, kind: "app", windows: wins, ...summarize(wins) });
   }
   return out;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppEntry, Pin, WindowInfo } from "../types";
-import { buildDockApps, clickAction, entryMatches, groupPins, movePin, parseBadge, removePin } from "./grouping";
+import { buildDockApps, clickAction, entryFromWindow, entryMatches, groupPins, movePin, parseBadge, removePin } from "./grouping";
 
 const entry = (id: string, extra: Partial<AppEntry> = {}): AppEntry => ({ id, name: id, kind: "app", target: id, icon: id, ...extra });
 const win = (hwnd: number, extra: Partial<WindowInfo> = {}): WindowInfo => ({
@@ -16,6 +16,15 @@ const win = (hwnd: number, extra: Partial<WindowInfo> = {}): WindowInfo => ({
 });
 
 describe("apps grouping", () => {
+  it("uses live window icons without persisting handles or replacing custom pin icons", () => {
+    const w = win(42, { exe: "c:\\rustcord.exe" });
+    const pin = entry("rustcord", { kind: "app", exe: w.exe, icon: w.exe! });
+    expect(buildDockApps([], [w], { showRunning: true })[0].icon).toBe("window:42|c:\\rustcord.exe");
+    expect(buildDockApps([pin], [w], { showRunning: true })[0].icon).toBe("window:42|c:\\rustcord.exe");
+    expect(buildDockApps([pin], [], { showRunning: true })[0].icon).toBe(pin.icon);
+    expect(buildDockApps([{ ...pin, icon: "custom.ico" }], [w], { showRunning: true })[0].icon).toBe("custom.ico");
+    expect(entryFromWindow(w).icon).toBe(w.exe);
+  });
   it("matches by app id, else by program", () => {
     const chrome = entry("chrome", { aumid: "Chrome", exe: "c:\\chrome.exe" });
     expect(entryMatches(chrome, win(1, { aumid: "chrome", exe: "c:\\chrome.exe" }))).toBe(true);

@@ -1,7 +1,7 @@
 /**
  * App/file icons from Rust (`apps.icon` -> PNG data URL, cached on disk there) with an
  * in-memory cache here, shared by every tile. Sources: a path, "aumid:<id>", "thumb:<path>",
- * or "sample:<key>" (built-in sample art, no backend call).
+ * "window:<hwnd>|<fallback>" for live app icons, or "sample:<key>" (built-in sample art, no backend call).
  */
 import { useEffect, useState } from "react";
 import { call } from "../../../core/backend";
